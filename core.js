@@ -211,9 +211,15 @@ function ruaParecida(a, b) {
   return A.filter(bate).length / A.length >= 0.6;
 }
 // Nota de cada resultado: a rua tem que bater; bairro e distância do centro do bairro confirmam.
+// Tipo da via normalizado (Rua, Avenida, Travessa...): "Rua São Sebastião" não é "Avenida São Sebastião"
+const TIPOS = [['avenida', /^av(enida)?\b/], ['rua', /^r(ua)?\b/], ['travessa', /^(travessa|trav|tv)\b/], ['estrada', /^estr(ada)?\b/],
+  ['praca', /^p(raca|ca)\b/], ['alameda', /^al(ameda)?\b/], ['rodovia', /^rod(ovia)?\b/], ['largo', /^(largo|lgo)\b/], ['ladeira', /^lad(eira)?\b/], ['beco', /^beco\b/], ['vila', /^vila\b/], ['caminho', /^caminho\b/]];
+const tipoVia = r => { const t = semAcento(String(r || '')); const f = TIPOS.find(([, re]) => re.test(t)); return f ? f[0] : ''; };
 function nota(c, p, centro) {
   if (!ruaParecida(p.rua, c.rua)) return -99;
   let n = 2;
+  const tp = tipoVia(p.rua), tc = tipoVia(c.rua);
+  if (tp && tc && tp !== tc) n -= 4;   // tipo de via diferente: só serve se não houver outra
   if (p.bairro && mesmoNome(c.bairro, p.bairro)) n += 4;
   if (centro) { const d = hav(centro, c); if (d <= RAIO_BAIRRO) n += 3; else if (d > 10) return -99; }
   else if (p.bairro && c.bairro && !mesmoNome(c.bairro, p.bairro)) n -= 1;
