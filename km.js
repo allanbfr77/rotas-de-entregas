@@ -9,6 +9,7 @@ const GAP_MS = 30000;      // sem ponto bom por 30 s = sinal perdido
 const ACC_MAX = 60;        // precisão pior que 60 m: ponto ignorado
 const MIN_MOVE = 0.015;    // 15 m: abaixo disso é tremida do GPS
 const VEL_MAX = 160;       // km/h: acima disso é salto de GPS
+const MOV_SEG_MAX = 20;    // s: trecho entre dois pontos conta no máximo isso como tempo andando (o resto foi parado)
 
 function kmDiaObj(k) { return S.km.days[k] || (S.km.days[k] = { kmGPS: 0, kmEst: 0, kmManual: 0, secs: 0, gaps: [], horasManual: null }); }
 function kmDia(k) {
@@ -16,7 +17,7 @@ function kmDia(k) {
   let secs = d.secs || 0;
   if (S.km.active && !S.km.paused && S.km.day === k && S.km.segStart) secs += (Date.now() - S.km.segStart) / 1000;
   const horasGPS = secs / 3600;
-  return { km: (d.kmGPS || 0) + (d.kmEst || 0) + (d.kmManual || 0), kmGPS: d.kmGPS || 0, kmEst: d.kmEst || 0, kmManual: d.kmManual || 0, horasGPS, horas: d.horasManual ?? horasGPS, gaps: d.gaps || [], secs };
+  return { km: (d.kmGPS || 0) + (d.kmEst || 0) + (d.kmManual || 0), kmGPS: d.kmGPS || 0, kmMov: d.kmMov || 0, movSecs: d.movSecs || 0, kmEst: d.kmEst || 0, kmManual: d.kmManual || 0, horasGPS, horas: d.horasManual ?? horasGPS, gaps: d.gaps || [], secs };
 }
 
 let watchId = null, lastFixTs = 0, gpsAcc = null, wake = null, pendGap = false;
@@ -105,7 +106,10 @@ async function onFix(pos) {
   }
   if (d < MIN_MOVE) { if (dt > GAP_MS) { S.km.last = { ...last, ts: p.ts }; } renderGps(); return; } // parado
   if (dt > 0 && d / (dt / 3600e3) > VEL_MAX) { renderGps(); return; } // salto
-  kmDiaObj(S.km.day).kmGPS += d;
+  const dia = kmDiaObj(S.km.day);
+  dia.kmGPS += d;
+  // velocidade média só com o tempo andando (sem contar paradas em restaurante, sinal, cliente)
+  dia.movSecs = (dia.movSecs || 0) + Math.min(Math.max(0, dt) / 1000, MOV_SEG_MAX); dia.kmMov = (dia.kmMov || 0) + d;
   S.km.last = p; save();
   renderKmLive();
 }
@@ -149,12 +153,12 @@ function renderKmLive() {
   const st = $('#km-status');
   st.textContent = !S.km.active ? 'Jornada parada' : S.km.paused ? 'Jornada pausada' : 'Jornada em andamento';
   $('#km-sub').textContent = `hoje · ${horasTxt(d.horasGPS)} de jornada`;
-  const vel = d.horasGPS > 0.02 ? (d.kmGPS + d.kmEst) / d.horasGPS : 0;
+  const vel = d.movSecs > 180 ? d.kmMov / (d.movSecs / 3600) : 0;
   $('#km-stats').innerHTML = [
     ['Tempo de jornada', horasTxt(d.horasGPS)],
     ['Km com GPS', kmTxt(d.kmGPS)],
     ['Km calculados (sem sinal)', kmTxt(d.kmEst)],
-    ['Velocidade média', vel ? vel.toFixed(0) + ' km/h' : '—']
+    ['Velocidade média andando', vel ? vel.toFixed(0) + ' km/h' : '—']
   ].map(([a, b]) => `<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
   renderGps();
 }
