@@ -351,7 +351,7 @@ function desenharMapa() {
   }
   if (mapLayer) mapLayer.remove();
   mapLayer = L.layerGroup().addTo(map);
-  const nx = R.stops.findIndex(s => !s.done);
+  const nx = paradaAtual(R);
   if (R.geom?.length > 1) L.polyline(R.geom, { color: '#c2410c', weight: 5, opacity: .9, dashArray: R.aprox ? '6 10' : null }).addTo(mapLayer);
   const pts = [];
   if (hasLL(R.ini)) { L.marker([R.ini.lat, R.ini.lon], { icon: mkIcon('A', '#1d4ed8') }).addTo(mapLayer); pts.push([R.ini.lat, R.ini.lon]); }
@@ -361,15 +361,17 @@ function desenharMapa() {
   enquadrar();
   setTimeout(enquadrar, 300);
 }
+let selId = null; // parada escolhida pelo usuário (fora da ordem)
+const paradaAtual = R => { const i = R.stops.findIndex(s => s.id === selId && !s.done); return i >= 0 ? i : R.stops.findIndex(s => !s.done); };
 function renderRota() {
   const R = S.route;
   if (!R) { goScr('inicio'); return; }
-  const n = R.stops.length, nx = R.stops.findIndex(s => !s.done), feitas = R.stops.filter(s => s.done).length;
+  const n = R.stops.length, prox = R.stops.findIndex(s => !s.done), nx = paradaAtual(R);
   $('#rota-sum').textContent = `${kmTxt(R.km)} · ~${Math.round(R.min)} min${R.aprox ? ' (aprox.)' : ''}`;
   if (nx >= 0) {
     const s = R.stops[nx];
-    $('#prox').innerHTML = `<div class="prox"><div class="col g4"><small>Próxima parada · ${nx + 1} de ${n}</small><b>${esc(s.end)}</b><small>${esc([s.bairro, s.leg ? kmTxt(s.leg) + ' da anterior' : (hasLL(s) ? '' : 'Sem mapa: o Waze busca pelo texto')].filter(Boolean).join(' · '))}</small></div>
-      <div class="grid2"><a class="btn w" href="${esc(wazeURL(s))}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg>Abrir no Waze</a><button class="btn o" data-done="${nx}">Entregue ✓</button></div></div>`;
+    $('#prox').innerHTML = `<div class="prox"><div class="col g4"><small>${nx === prox ? 'Próxima parada' : 'Parada escolhida'} · ${nx + 1} de ${n}</small><b>${esc(s.end)}</b><small>${esc([s.bairro, s.leg ? kmTxt(s.leg) + ' da anterior' : (hasLL(s) ? '' : 'Sem mapa: o Waze busca pelo texto')].filter(Boolean).join(' · '))}</small></div>
+      <div class="grid2"><a class="btn w" href="${esc(wazeURL(s))}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg>Abrir no Waze</a><button class="btn o" data-done="${nx}">Entregue ✓</button></div>${nx !== prox ? `<button class="btn" style="color:#fff;min-height:40px;font-size:14px;text-decoration:underline" data-sel="">Voltar pra próxima da ordem (${prox + 1})</button>` : ''}</div>`;
   } else {
     $('#prox').innerHTML = `<div class="prox fim"><div class="col g4"><small>${n} de ${n} entregues</small><b>Rota concluída!</b>${R.fim ? `<small>Falta voltar: ${esc(R.fim.nome)}</small>` : ''}</div>
       <div class="grid2">${R.fim ? `<a class="btn w" href="${esc(wazeURL({ ...R.fim, exato: true }))}" target="_blank" rel="noopener">Ir pro fim no Waze</a>` : ''}<button class="btn o" id="b-concluir" ${R.fim ? '' : 'style="grid-column:1/-1"'}>Encerrar rota</button></div></div>`;
@@ -380,10 +382,10 @@ function renderRota() {
   const pinH = `<span style="width:36px;display:grid;place-items:center"><span class="pin h" style="width:26px;height:26px">${CASA}</span></span>`;
   $('#rota-list').innerHTML =
     abRow(pinA, 'Começa', R.ini.tipo === 'gps' ? 'Minha localização' : `${R.ini.nome}, ${R.ini.end}`, null) +
-    R.stops.map((s, i) => `<div class="li ${s.done ? 'done' : ''}">
+    R.stops.map((s, i) => `<div class="li ${s.done ? 'done' : ''} ${i === nx ? 'sel' : ''}">
       <span class="n ${s.done ? 'ok' : i === nx ? 'nx' : ''}">${s.done ? '✓' : i + 1}</span>
-      <div class="col grow"><span class="t">${esc(s.end)}</span><span class="d">${esc(s.done ? [s.bairro, 'entregue ' + fmtHora(s.doneAt)].filter(Boolean).join(' · ') : [s.bairro, s.aprox ? 'local aproximado' : '', i === nx ? 'próxima' : (s.leg ? kmTxt(s.leg) : ''), hasLL(s) ? '' : 'sem mapa'].filter(Boolean).join(' · '))}</span></div>
-      ${s.done ? `<button class="btn ghost" style="min-height:44px;padding:0 8px" data-undo="${i}">Desfazer</button>` : `<span class="mv"><button class="sq-btn" data-up="${i}" aria-label="Subir parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="sq-btn" data-dn="${i}" aria-label="Descer parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button></span>`}
+      <button class="col grow pick" ${s.done ? 'disabled' : `data-sel="${esc(s.id)}"`} aria-label="Escolher parada ${i + 1}"><span class="t">${esc(s.end)}</span><span class="d">${esc(s.done ? [s.bairro, 'entregue ' + fmtHora(s.doneAt)].filter(Boolean).join(' · ') : [s.bairro, s.aprox ? 'local aproximado' : '', i === nx ? (i === prox ? 'próxima' : 'escolhida') : (s.leg ? kmTxt(s.leg) : ''), hasLL(s) ? '' : 'sem mapa'].filter(Boolean).join(' · '))}</span></button>
+      ${s.done ? `<button class="btn ghost" style="min-height:44px;padding:0 8px" data-undo="${i}">Desfazer</button>` : `<span class="mv"><a class="sq-btn wz" href="${esc(wazeURL(s))}" target="_blank" rel="noopener" aria-label="Abrir parada ${i + 1} no Waze"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg></a><button class="sq-btn" data-up="${i}" aria-label="Subir parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="sq-btn" data-dn="${i}" aria-label="Descer parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button></span>`}
     </div>`).join('') +
     (R.fim ? abRow(pinH, 'Termina', R.fim.tipo === 'gps' ? 'Onde você começou' : `${R.fim.nome}, ${R.fim.end}`, null) : abRow(pinH, 'Termina', 'na última entrega', null));
   // Google Maps com o que falta
@@ -396,8 +398,9 @@ function renderRota() {
 }
 $('#s-rota').addEventListener('click', async e => {
   const R = S.route; if (!R) return;
-  const t = e.target.closest('[data-done],[data-undo],[data-up],[data-dn]'); if (!t) return;
-  if (t.dataset.done != null) { const s = R.stops[+t.dataset.done]; s.done = true; s.doneAt = Date.now(); toast('Entrega marcada ✓'); }
+  const t = e.target.closest('[data-done],[data-undo],[data-up],[data-dn],[data-sel]'); if (!t) return;
+  if (t.dataset.sel != null) { selId = t.dataset.sel || null; renderRota(); $('#prox').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  if (t.dataset.done != null) { const s = R.stops[+t.dataset.done]; s.done = true; s.doneAt = Date.now(); selId = null; toast('Entrega marcada ✓'); }
   if (t.dataset.undo != null) { const s = R.stops[+t.dataset.undo]; s.done = false; delete s.doneAt; }
   const mv = (i, j) => { if (j < 0 || j >= R.stops.length || R.stops[j].done) return; [R.stops[i], R.stops[j]] = [R.stops[j], R.stops[i]]; R.manual = true; };
   if (t.dataset.up != null) mv(+t.dataset.up, +t.dataset.up - 1);
