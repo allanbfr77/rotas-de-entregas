@@ -9,6 +9,7 @@ function goScr(id) {
   if (id === 'conferir') renderConferir();
   if (id === 'pontos') renderPontos();
   if (id === 'rota') renderRota();
+  if (id === 'hist') renderHist();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) goScr(b.dataset.go); });
 
@@ -317,7 +318,7 @@ $('#b-montar').onclick = async () => {
     const fim = await resolverPonto('fim');
     const stops = sel.map(p => ({ id: p.id, end: p.end, bairro: p.bairro || '', lat: p.lat, lon: p.lon, exato: !!p.exato, aprox: !!p.aprox, done: false }));
     const r = await calcularRota(ini, stops, fim);
-    S.route = { id: uid(), date: dayKey(), ini, fim, ...r };
+    S.route = { id: uid(), date: dayKey(), criadaEm: Date.now(), kmIni: kmDia(dayKey()).km, ini, fim, ...r };
     save();
     pend = [];
     msg.textContent = '';
@@ -449,12 +450,25 @@ $('#b-add-parada').onclick = async () => {
 async function encerrarRota() {
   const R = S.route; if (!R) return;
   const feitas = R.stops.filter(s => s.done).length;
-  if (feitas < R.stops.length && !(await confirmar('Encerrar a rota?', `Faltam ${R.stops.length - feitas} entrega(s). A rota sai da tela.`, 'Encerrar'))) return;
-  S.routesDone.push({ date: R.date, n: R.stops.length, feitas, km: R.km });
-  S.routesDone = S.routesDone.slice(-200);
+  if (feitas < R.stops.length && !(await confirmar('Encerrar a rota?', `Faltam ${R.stops.length - feitas} entrega(s). A rota vai pro histórico.`, 'Encerrar'))) return;
+  S.routesDone.push(resumoRota(R));
+  S.routesDone = S.routesDone.slice(-300);
   S.route = null; save(); goScr('inicio');
 }
 $('#b-fim-rota').onclick = encerrarRota;
+// Tudo que fica guardado de uma rota encerrada
+function resumoRota(R) {
+  const fim = Date.now();
+  const kmGPS = R.kmIni != null && R.date === dayKey() ? Math.max(0, kmDia(dayKey()).km - R.kmIni) : null;
+  return {
+    id: R.id, date: R.date, inicio: R.criadaEm || null, fim,
+    ini: R.ini ? (R.ini.tipo === 'gps' ? 'Minha localização' : R.ini.nome) : '',
+    fimNome: R.fim ? (R.fim.tipo === 'gps' ? 'Minha localização' : R.fim.nome) : 'Última entrega',
+    n: R.stops.length, feitas: R.stops.filter(s => s.done).length,
+    km: R.km, min: R.min, kmGPS,
+    stops: R.stops.map(s => ({ end: s.end, bairro: s.bairro || '', done: !!s.done, doneAt: s.doneAt || null }))
+  };
+}
 
 /* ---------- Início ---------- */
 function renderInicio() {
@@ -473,4 +487,6 @@ function renderInicio() {
   const ro = S.routesDone.filter(r => r.date === ontem);
   const ontemTxt = ro.length ? `<span>Ontem · ${ro.reduce((a, r) => a + r.feitas, 0)} entregas</span><span>${kmTxt(ro.reduce((a, r) => a + r.km, 0))}</span>` : '';
   $('#rota-ontem').innerHTML = ontemTxt;
+  const nh = S.routesDone.length;
+  $('#b-hist').textContent = nh ? `Histórico de rotas (${nh}) →` : 'Histórico de rotas →';
 }

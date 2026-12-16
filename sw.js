@@ -1,6 +1,6 @@
 /* Service worker: app funciona sem internet e recebe prints compartilhados */
-const V = 'rotas-v4';
-const FILES = ['./', 'index.html', 'style.css', 'core.js', 'rotas.js', 'fin.js', 'km.js', 'main.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = 'rotas-v5';
+const FILES = ['./', 'index.html', 'style.css', 'core.js', 'rotas.js', 'hist.js', 'fin.js', 'km.js', 'main.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const CDN = ['https://cdn.jsdelivr.net/', 'https://fonts.googleapis.com/', 'https://fonts.gstatic.com/'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });

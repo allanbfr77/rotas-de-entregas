@@ -41,6 +41,7 @@
       <h2>Rota de hoje</h2>
       <div id="rota-hoje"></div>
       <div id="rota-ontem" class="muted-row"></div>
+      <button class="btn sec" id="b-hist" data-go="hist">Histórico de rotas →</button>
     </div>
   </div>
 
@@ -97,6 +98,17 @@
       </div>
       <button class="btn ghost" id="b-reorg">Reorganizar ordem</button>
       <button class="btn ghost danger" id="b-fim-rota">Encerrar esta rota</button>
+    </div>
+  </div>
+
+  <!-- Histórico -->
+  <div class="scr" id="s-hist" hidden>
+    <div class="bar"><button class="ic-btn" data-go="inicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <div class="col"><h1>Histórico de rotas</h1><span class="muted small" id="hist-sub"></span></div></div>
+    <div class="pad col g12">
+      <div class="stats" id="hist-stats"></div>
+      <div id="hist-list" class="col g10"></div>
+      <button class="btn ghost danger" id="b-limpar-hist">Limpar histórico</button>
     </div>
   </div>
 
@@ -179,6 +191,7 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="core.js"></script>
 <script src="rotas.js"></script>
+<script src="hist.js"></script>
 <script src="fin.js"></script>
 <script src="km.js"></script>
 <script src="main.js"></script>

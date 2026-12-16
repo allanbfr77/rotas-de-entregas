@@ -146,3 +146,7 @@ dialog::backdrop{background:#0008}
 #toast{position:fixed;left:50%;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-weight:700;font-size:15px;z-index:1000;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.hcard{border:2px solid var(--line);border-radius:16px;padding:14px}
+.hcard summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;min-height:44px}
+.hcard summary::-webkit-details-marker{display:none}
+.hcard .chev{transition:transform .2s;color:var(--mut)}.hcard[open] .chev{transform:rotate(180deg)}
