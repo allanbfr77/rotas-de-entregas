@@ -300,14 +300,14 @@ async function calcularRota(ini, stops, fim) {
   const ordered = ord.map(i => ok[i - 1]);
   const seq = [ini, ...ordered, ...(fim ? [fim] : [])];
   let geo;
-  try { geo = await osrmRoute(seq); }
+  try { geo = ttOk() ? await tomtomRoute(seq).catch(() => osrmRoute(seq)) : await osrmRoute(seq); }
   catch (e) {
     const legs = seq.slice(1).map((p, i) => hav(seq[i], p) * FATOR_RUA);
     const km = legs.reduce((a, b) => a + b, 0);
     geo = { km, min: km / 22 * 60, geom: seq.map(p => [p.lat, p.lon]), legs, aprox: true };
   }
   ordered.forEach((s, i) => s.leg = geo.legs[i]);
-  return { stops: [...ordered, ...sem], km: geo.km, min: geo.min, geom: geo.geom, aprox: !!geo.aprox, fimLeg: fim ? geo.legs[geo.legs.length - 1] : 0 };
+  return { stops: [...ordered, ...sem], km: geo.km, min: geo.min, geom: geo.geom, aprox: !!geo.aprox, transito: !!geo.transito, fimLeg: fim ? geo.legs[geo.legs.length - 1] : 0 };
 }
 
 $('#b-montar').onclick = async () => {
@@ -351,6 +351,11 @@ const CASA = '<svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:#fff
 // Se o celular não conseguir desenhar (sem WebGL ou sem internet pro estilo), usa o mapa padrão do OpenStreetMap.
 const carregarCSS = href => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); };
 async function fundoMapa(m) {
+  if (ttOk()) { // mapa da TomTom (com a chave do usuário)
+    L.tileLayer(`${TT}/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${encodeURIComponent(ttKey())}&tileSize=512&language=pt-BR&view=Unified`,
+      { tileSize: 512, zoomOffset: -1, minZoom: 1, maxZoom: 21, attribution: '© TomTom © OpenStreetMap' }).addTo(m);
+    return;
+  }
   const padrao = () => L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   try {
     if (!window.maplibregl) {
@@ -387,7 +392,7 @@ function renderRota() {
   const R = S.route;
   if (!R) { goScr('inicio'); return; }
   const n = R.stops.length, prox = R.stops.findIndex(s => !s.done), nx = paradaAtual(R);
-  $('#rota-sum').textContent = `${kmTxt(R.km)} · ~${Math.round(R.min)} min${R.aprox ? ' (aprox.)' : ''}`;
+  $('#rota-sum').textContent = `${kmTxt(R.km)} · ~${Math.round(R.min)} min${R.aprox ? ' (aprox.)' : R.transito ? ' com trânsito' : ''}`;
   if (nx >= 0) {
     const s = R.stops[nx];
     $('#prox').innerHTML = `<div class="prox"><div class="col g4"><small>${nx === prox ? 'Próxima parada' : 'Parada escolhida'} · ${nx + 1} de ${n}</small><b>${esc(s.end)}</b><small>${esc([s.bairro, s.leg ? kmTxt(s.leg) + ' da anterior' : (hasLL(s) ? '' : 'Sem mapa: o Waze busca pelo texto')].filter(Boolean).join(' · '))}</small></div>
@@ -437,7 +442,7 @@ function atualizarTrajeto() {
     const R = S.route; if (!R) return;
     const seq = [R.ini, ...R.stops.filter(hasLL), ...(R.fim ? [R.fim] : [])];
     try {
-      const g = await osrmRoute(seq); R.km = g.km; R.min = g.min; R.geom = g.geom; R.aprox = false;
+      const g = ttOk() ? await tomtomRoute(seq).catch(() => osrmRoute(seq)) : await osrmRoute(seq); R.km = g.km; R.min = g.min; R.geom = g.geom; R.aprox = false; R.transito = !!g.transito;
       R.stops.filter(hasLL).forEach((s, i) => s.leg = g.legs[i]);
     } catch (e) {
       R.geom = seq.map(p => [p.lat, p.lon]); R.aprox = true;
@@ -510,3 +515,25 @@ function renderInicio() {
   const nh = S.routesDone.length;
   $('#b-hist').textContent = nh ? `Histórico de rotas (${nh}) →` : 'Histórico de rotas →';
 }
+
+/* ---------- Chave da TomTom ---------- */
+function renderTomTom() { $('#b-tomtom').textContent = ttKey() ? 'Mapa TomTom: ligado ✓' : 'Mapa TomTom: desligado (ligar)'; }
+$('#b-tomtom').onclick = async () => {
+  const v = await dialog(`<h3>Mapa TomTom</h3>
+    <p class="muted small">Com a chave grátis da TomTom, o app acha o endereço pelo número, calcula a rota com o trânsito de agora e usa o mapa da TomTom. Sem chave, usa o mapa gratuito.</p>
+    <label class="col g4"><span class="small"><b>Chave (API Key)</b></span><input name="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a chave aqui" value="${esc(ttKey())}"></label>
+    <p class="muted small">A chave fica guardada só neste celular. Pra desligar, apague e salve.</p>`, { ok: 'Salvar' });
+  if (!v) return;
+  const k = (v.k || '').trim(), antes = ttKey();
+  if (k) {
+    S.ttKey = k; ttFalhou = 0; toast('Testando a chave…');
+    try { const c = await tomtomGeo('Avenida Rio Branco, 1, Centro, Rio de Janeiro'); if (!c.length) throw new Error('vazio'); }
+    catch (e) { S.ttKey = antes; toast(String(e.message).includes('40') ? 'Chave recusada pela TomTom. Confira se copiou inteira.' : 'Não deu pra testar a chave (sem internet?). Tente de novo.', 5000); return; }
+  } else S.ttKey = '';
+  if (S.ttKey !== antes) { // endereços já buscados são refeitos com a fonte nova; mapa recarrega
+    for (const key of Object.keys(S.geoCache)) if (!key.startsWith('bairro:')) delete S.geoCache[key];
+    if (map) { map.remove(); map = null; mapLayer = null; }
+  }
+  save(true); renderTomTom(); toast(S.ttKey ? 'TomTom ligada ✓' : 'TomTom desligada: usando o mapa gratuito');
+};
+renderTomTom();

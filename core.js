@@ -164,9 +164,27 @@ async function photon(q) {
   return (j.features || []).map(f => { const p = f.properties || {}; return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], bairro: p.district || p.locality || '', cidade: p.city || '', rua: p.street || p.name || '', exato: !!p.housenumber, tipo: p.osm_value }; })
     .filter(c => c.lat > RIO_BOX.s && c.lat < RIO_BOX.n && c.lon > RIO_BOX.w && c.lon < RIO_BOX.e);
 }
+/* ---------- TomTom (opcional: só com a chave grátis do usuário, guardada no celular) ----------
+   Acha endereço pelo número, rota com trânsito e mapa. Sem chave, ou se falhar, usa os serviços abertos. */
+const TT = 'https://api.tomtom.com';
+const ttKey = () => (S.ttKey || '').trim();
+let ttFalhou = 0; // marca quando a TomTom recusou (chave errada ou cota): volta pro aberto por 10 min
+const ttOk = () => !!ttKey() && Date.now() - ttFalhou > 600000;
+async function tomtomGeo(q) {
+  const u = `${TT}/search/2/geocode/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey())}&countrySet=BR&language=pt-BR&limit=5&lat=-22.92&lon=-43.35`;
+  const r = await fetch(u);
+  if (r.status === 403 || r.status === 401 || r.status === 429) { ttFalhou = Date.now(); throw new Error('tomtom ' + r.status); }
+  if (!r.ok) throw new Error('tomtom ' + r.status);
+  return ((await r.json()).results || []).map(x => {
+    const a = x.address || {};
+    return { lat: x.position.lat, lon: x.position.lon, bairro: a.municipalitySubdivision || '', cidade: a.municipality || '', rua: a.streetName || '',
+      exato: (x.type === 'Point Address' || x.type === 'Address Range') && !!a.streetNumber, tipo: x.type === 'Geography' ? 'suburb' : x.type, fonte: 'tomtom' };
+  }).filter(c => c.lat > RIO_BOX.s && c.lat < RIO_BOX.n && c.lon > RIO_BOX.w && c.lon < RIO_BOX.e);
+}
 async function buscar(q) {
   let c = [];
-  try { c = await nominatim(q); } catch (e) { }
+  if (ttOk()) { try { c = await tomtomGeo(q); } catch (e) { } }
+  if (!c.length) { try { c = await nominatim(q); } catch (e) { } }
   if (!c.length) { try { c = await photon(q); } catch (e) { } }
   return c;
 }
@@ -261,6 +279,16 @@ async function naRua(p, rua = '') {
     if (w && w.distance <= 150) return { ...p, lat: w.location[1], lon: w.location[0], rua: w.name || '' };
   } catch (e) { }
   return p;
+}
+// Rota pela TomTom na ordem dada, com o trânsito de agora. Mesmo formato do osrmRoute.
+async function tomtomRoute(pts) {
+  const locs = pts.map(p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join(':');
+  const r = await fetch(`${TT}/routing/1/calculateRoute/${locs}/json?key=${encodeURIComponent(ttKey())}&traffic=true&departAt=now&routeType=fastest&travelMode=car`);
+  if (r.status === 403 || r.status === 401 || r.status === 429) { ttFalhou = Date.now(); throw new Error('tomtom ' + r.status); }
+  if (!r.ok) throw new Error('tomtom ' + r.status);
+  const rt = (await r.json()).routes[0];
+  return { km: rt.summary.lengthInMeters / 1000, min: rt.summary.travelTimeInSeconds / 60, transito: true,
+    geom: rt.legs.flatMap(l => l.points.map(p => [p.latitude, p.longitude])), legs: rt.legs.map(l => l.summary.lengthInMeters / 1000) };
 }
 // Distância por ruas entre 2 pontos (usada no KM quando o sinal cai). Sem internet: linha reta × fator.
 async function distRuas(a, b) {
