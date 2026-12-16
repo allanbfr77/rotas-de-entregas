@@ -36,12 +36,47 @@ function checarVirada() {
   S.km.day = hoje; save();
 }
 
-function iniciarGPS() {
+/* No app Android (instalado pelo APK) o GPS continua em segundo plano: com o Waze aberto ou a tela
+   bloqueada, até encerrar a jornada. O Android mostra a notificação fixa "Contando km" enquanto isso.
+   No navegador, só conta com o app aberto na tela. */
+const APP_NATIVO = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const plugNativo = nome => APP_NATIVO ? (window.Capacitor.registerPlugin ? window.Capacitor.registerPlugin(nome) : window.Capacitor.Plugins[nome]) : null;
+const BGGeo = plugNativo('BackgroundGeolocation');
+let iniciandoGPS = false;
+
+async function iniciarGPS() {
+  if (watchId != null || iniciandoGPS) return;
+  if (BGGeo) {
+    iniciandoGPS = true;
+    try {
+      // Android 13+: a notificação fixa precisa de permissão
+      const LN = plugNativo('LocalNotifications');
+      if (LN) { try { const st = await LN.checkPermissions(); if (st.display !== 'granted') await LN.requestPermissions(); } catch (e) { } }
+      watchId = await BGGeo.addWatcher({
+        backgroundTitle: 'Rotas de Entregas: contando km',
+        backgroundMessage: 'Jornada ligada. Toque para abrir o app.',
+        requestPermissions: true, stale: false, distanceFilter: 10
+      }, (loc, err) => {
+        if (err) {
+          if (err.code === 'NOT_AUTHORIZED') {
+            confirmar('Precisa da localização', 'Sem a permissão de localização o km não conta. Abrir as configurações do app?', 'Abrir configurações').then(ok => ok && BGGeo.openSettings());
+          }
+          renderGps(); return;
+        }
+        if (loc) onFix({ coords: { latitude: loc.latitude, longitude: loc.longitude, accuracy: loc.accuracy }, timestamp: loc.time || Date.now() });
+      });
+    } catch (e) { toast('Não deu pra ligar o GPS: ' + (e.message || e), 5000); }
+    iniciandoGPS = false;
+    return;
+  }
   if (!navigator.geolocation) { toast('Este celular não tem GPS disponível no navegador'); return; }
-  if (watchId != null) return;
   watchId = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
-function pararGPS() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+function pararGPS() {
+  if (watchId == null) return;
+  if (BGGeo) BGGeo.removeWatcher({ id: watchId }); else navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+}
 function onErr(e) {
   if (e.code === 1) { toast('Permissão de localização negada. Libere nas configurações do celular.', 5000); }
   renderGps();
@@ -92,6 +127,7 @@ async function pedirTela() {
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) { }
 }
 function soltarTela() { try { wake && wake.release(); } catch (e) { } wake = null; }
+if (APP_NATIVO) { $('#km-tela').closest('label').hidden = true; $('#km-aviso-web').hidden = true; } // no app o GPS segue com a tela apagada
 $('#km-tela').checked = !!S.kmTela;
 $('#km-tela').onchange = e => { S.kmTela = e.target.checked; save(); e.target.checked ? pedirTela() : soltarTela(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { pedirTela(); checarVirada(); renderKmLive(); } });

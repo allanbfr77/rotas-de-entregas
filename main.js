@@ -24,7 +24,7 @@ async function lerCompartilhados() {
   return false;
 }
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !APP_NATIVO) navigator.serviceWorker.register('sw.js').catch(() => { });
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => { });
 
 (async () => {

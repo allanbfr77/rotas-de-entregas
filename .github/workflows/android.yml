@@ -1,0 +1,55 @@
+# Monta o app Android (APK) a cada envio pro GitHub e publica em "Releases" pra baixar no celular.
+name: App Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar e copiar o app pra dentro do Android
+        run: |
+          npm ci
+          npm run android
+
+      - name: Montar o APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../RotasDeEntregas.apk
+
+      - name: Publicar pra baixar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v${{ github.run_number }}
+          name: Rotas de Entregas ${{ github.run_number }}
+          make_latest: true
+          files: RotasDeEntregas.apk
+          body: |
+            **Como instalar no celular (Android):**
+            1. Toque em **RotasDeEntregas.apk** aqui embaixo pra baixar.
+            2. Abra o arquivo baixado. Se o Android pedir, permita "instalar apps desta fonte".
+            3. Abra o app, vá na aba **KM** e toque em **Iniciar jornada**. Permita a localização ("Permitir durante o uso do app") e as notificações.
+
+            Pra atualizar, é só baixar o APK mais novo e instalar por cima. Seus dados continuam.

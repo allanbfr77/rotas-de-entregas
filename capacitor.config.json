@@ -1,0 +1,9 @@
+{
+  "appId": "br.rotasdeentregas.app",
+  "appName": "Rotas de Entregas",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true,
+    "backgroundColor": "#ffffff"
+  }
+}
