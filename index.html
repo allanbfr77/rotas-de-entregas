@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c2410c">
+<title>Rotas de Entregas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+<!-- ============ ROTAS ============ -->
+<section class="tab" id="tab-rotas">
+
+  <!-- Início -->
+  <div class="scr" id="s-inicio">
+    <header class="hero">
+      <p id="hoje-data"></p>
+      <h1>Rotas de Entregas</h1>
+      <p>Tira print dos endereços, o app lê e monta a ordem que roda menos.</p>
+    </header>
+    <div class="pad col">
+      <label class="big-btn" for="f-prints">
+        <span class="big-ic"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></span>
+        <span class="col g4"><b>Ler print dos endereços</b><small>Escolha 1 ou mais prints. O app acha os endereços sozinho.</small></span>
+      </label>
+      <input type="file" id="f-prints" accept="image/*" multiple hidden>
+      <div class="tip"><svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>
+        <span>Atalho: no WhatsApp ou na galeria, toque em <b>Compartilhar</b> e escolha <b>Rotas de Entregas</b> (com o app instalado).</span></div>
+      <div class="grid2">
+        <button class="btn sec" id="b-digitar"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>Digitar</button>
+        <button class="btn sec" id="b-colar"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Colar texto</button>
+      </div>
+      <h2>Rota de hoje</h2>
+      <div id="rota-hoje"></div>
+      <div id="rota-ontem" class="muted-row"></div>
+    </div>
+  </div>
+
+  <!-- Lendo -->
+  <div class="scr" id="s-ler" hidden>
+    <div class="bar"><button class="ic-btn" data-go="inicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Lendo os prints</h1></div>
+    <div class="pad col">
+      <div id="thumbs" class="thumbs"></div>
+      <div class="col g8"><div class="row-sb"><b id="ler-txt">Preparando…</b><span id="ler-pct" class="muted">0%</span></div><div class="prog"><div id="ler-bar"></div></div></div>
+      <div class="note"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg><span>A leitura é feita aqui no celular. O print não sai do seu aparelho.</span></div>
+      <p class="muted small" id="ler-aviso">Na primeira vez, o app baixa o leitor de texto em português (uns 15 MB). Depois fica guardado.</p>
+      <div class="col g10 push">
+        <button class="btn pri dark" id="b-ver-end" disabled>Ver endereços encontrados</button>
+        <label class="btn sec" for="f-prints2">+ Adicionar outro print</label>
+        <input type="file" id="f-prints2" accept="image/*" multiple hidden>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conferir -->
+  <div class="scr" id="s-conferir" hidden>
+    <div class="bar"><button class="ic-btn" data-go="inicio" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <div class="col"><h1>Confira os endereços</h1><span class="muted small" id="conf-sub"></span></div></div>
+    <div class="pad col g10">
+      <div class="ab-box">
+        <button class="ab-row" data-ponto="ini"><span class="pin a">A</span><span class="col grow"><small id="ini-lbl">Começa em</small><b id="ini-end"></b></span><span class="link">Mudar</span></button>
+        <div class="ab-sep"></div>
+        <button class="ab-row" data-ponto="fim"><span class="pin h"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></span><span class="col grow"><small id="fim-lbl">Termina em</small><b id="fim-end"></b></span><span class="link">Mudar</span></button>
+      </div>
+      <div id="conf-list" class="col g10"></div>
+      <div class="grid2">
+        <label class="btn dash" for="f-prints3">+ Outro print</label>
+        <input type="file" id="f-prints3" accept="image/*" multiple hidden>
+        <button class="btn dash" id="b-add-dig">+ Digitar</button>
+      </div>
+      <p id="conf-msg" class="msg" role="status"></p>
+      <button class="btn pri push" id="b-montar">Montar rota</button>
+    </div>
+  </div>
+
+  <!-- Rota -->
+  <div class="scr" id="s-rota" hidden>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <button class="ic-btn float l" data-go="inicio" aria-label="Voltar ao início"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <div class="float r chip" id="rota-sum"></div>
+    </div>
+    <div class="pad col g10">
+      <div id="prox"></div>
+      <div id="rota-list" class="col"></div>
+      <div class="grid2 push">
+        <button class="btn sec" id="b-add-parada">+ Parada</button>
+        <a class="btn sec" id="b-maps" target="_blank" rel="noopener">Rota no Maps</a>
+      </div>
+      <button class="btn ghost" id="b-reorg">Reorganizar ordem</button>
+      <button class="btn ghost danger" id="b-fim-rota">Encerrar esta rota</button>
+    </div>
+  </div>
+
+  <!-- Pontos -->
+  <div class="scr" id="s-pontos" hidden>
+    <div class="bar"><button class="ic-btn" data-go="conferir" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Começo e fim da rota</h1></div>
+    <div class="pad col g12">
+      <div class="seg"><button data-aba="ini">Onde começa</button><button data-aba="fim">Onde termina</button></div>
+      <form id="f-busca" class="col g6"><label for="busca" class="lbl">Buscar endereço</label>
+        <div class="row g8"><input id="busca" placeholder="Digite rua, número e bairro" autocomplete="off"><button class="btn sec sm">Usar</button></div></form>
+      <div id="pontos-list" class="col"></div>
+      <div class="grid2">
+        <button class="btn dash" id="b-salvar-lugar">+ Salvar lugar</button>
+        <label class="btn dash" for="f-print-lugar">Ler de um print</label>
+        <input type="file" id="f-print-lugar" accept="image/*" hidden>
+      </div>
+      <p class="muted small">A escolha fica guardada pras próximas rotas.</p>
+      <button class="btn pri dark push" data-go="conferir">Confirmar</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FINANCEIRO ============ -->
+<section class="tab" id="tab-fin" hidden>
+  <header class="hero">
+    <p id="fin-periodo-lbl">Hoje</p>
+    <h1 id="fin-lucro">R$ 0,00</h1>
+    <p id="fin-lucro-sub">de lucro</p>
+  </header>
+  <div class="pad col g12">
+    <div class="seg" id="fin-seg"><button data-per="dia">Dia</button><button data-per="semana">Semana</button><button data-per="mes">Mês</button></div>
+    <div class="per-nav"><button class="ic-btn" id="fin-prev" aria-label="Período anterior"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><b id="fin-per-txt"></b><button class="ic-btn" id="fin-next" aria-label="Próximo período"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div id="meta-card"></div>
+    <div class="stats" id="fin-stats"></div>
+    <div class="grid2">
+      <button class="btn pri" id="b-ganho">+ Ganho</button>
+      <button class="btn sec" id="b-gasto">+ Gasto</button>
+    </div>
+    <h2>Por app</h2>
+    <div id="fin-apps" class="col g10"></div>
+    <h2>Lançamentos</h2>
+    <div id="fin-list" class="col"></div>
+    <button class="btn ghost" id="b-meta">Mudar meta diária</button>
+  </div>
+</section>
+
+<!-- ============ KM ============ -->
+<section class="tab" id="tab-km" hidden>
+  <header class="hero dark-hero">
+    <p id="km-status">Jornada parada</p>
+    <h1 id="km-total">0,0 km</h1>
+    <p id="km-sub">hoje</p>
+  </header>
+  <div class="pad col g12">
+    <div class="gps-line" id="gps-line"><span class="dot"></span><span id="gps-txt">GPS desligado</span></div>
+    <div class="grid2" id="km-btns"></div>
+    <label class="check"><input type="checkbox" id="km-tela"> Manter a tela ligada durante a jornada</label>
+    <div class="stats" id="km-stats"></div>
+    <h2>Sinal perdido</h2>
+    <p class="muted small">Quando o GPS cai (túnel, sem sinal, app fechado), o app calcula o caminho entre onde o sinal caiu e onde voltou.</p>
+    <div id="km-gaps" class="col"></div>
+    <h2>Dias anteriores</h2>
+    <div id="km-hist" class="col"></div>
+    <button class="btn ghost" id="b-km-manual">Lançar km na mão</button>
+  </div>
+</section>
+
+<!-- ============ NAV ============ -->
+<nav class="tabs" aria-label="Abas">
+  <button data-tab="rotas"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0112 2.5a7 7 0 017 7C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Rotas</button>
+  <button data-tab="fin"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="3"/><path d="M6 10v5M18 10v5"/></svg>Financeiro</button>
+  <button data-tab="km"><svg viewBox="0 0 24 24"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1117 0"/></svg>KM</button>
+</nav>
+</div>
+
+<!-- Modal genérico -->
+<dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+<div id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="core.js"></script>
+<script src="rotas.js"></script>
+<script src="fin.js"></script>
+<script src="km.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
