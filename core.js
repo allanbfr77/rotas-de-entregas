@@ -11,6 +11,7 @@ const KEY = 'rotas-entregas-v1';
 const GEO_V = 5; // muda quando a busca de endereço melhora (descarta resultados antigos)
 const DEF = {
   places: [],            // {id, nome, end, lat, lon, bairro}
+  fixos: {},             // pontos ajustados à mão no mapa: endereço → {lat, lon} (não são apagados)
   ini: 'gps', fim: 'ultima',
   route: null,           // {id, date, stops:[...], ini:{}, fim:{}, km, min, geom, ordered}
   routesDone: [],        // resumo das rotas encerradas {date, n, km}
@@ -143,7 +144,9 @@ function partesEnd(a) {
   return { rua: rua.replace(/\s+\d{1,5}[A-Za-z]?$/, '').trim(), numero, bairro, cidade: cidade || 'Rio de Janeiro', cep };
 }
 // Endereço limpo (sem complemento) para mostrar/abrir no Waze
-function limparEnd(a) { const p = partesEnd(a); return [p.rua + (p.numero ? ', ' + p.numero : ''), p.bairro].filter(Boolean).join(' - '); }
+function limparEnd(a, comCep = false) { const p = partesEnd(a); return [p.rua + (p.numero ? ', ' + p.numero : ''), p.bairro, comCep && p.cep ? 'CEP ' + p.cep : ''].filter(Boolean).join(' - '); }
+// Chave do endereço para lembrar pontos ajustados à mão
+const chaveEnd = p => semAcento([p.rua, p.numero, p.bairro].join('|'));
 const comCidade = a => /rio de janeiro|niter[oó]i|s[aã]o gon[cç]alo|duque de caxias|nova igua[cç]u|\b[- ,]rj\b/i.test(a) ? a : a + ', Rio de Janeiro, RJ';
 
 let geoQueue = Promise.resolve(), lastNom = 0;
@@ -170,8 +173,9 @@ const TT = 'https://api.tomtom.com';
 const ttKey = () => (S.ttKey || '').trim();
 let ttFalhou = 0; // marca quando a TomTom recusou (chave errada ou cota): volta pro aberto por 10 min
 const ttOk = () => !!ttKey() && Date.now() - ttFalhou > 600000;
-async function tomtomGeo(q) {
-  const u = `${TT}/search/2/geocode/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey())}&countrySet=BR&language=pt-BR&limit=5&lat=-22.92&lon=-43.35`;
+async function tomtomGeo(q, perto) {
+  const c = perto || { lat: -22.92, lon: -43.35 }; // perto do bairro, quando se sabe qual é
+  const u = `${TT}/search/2/geocode/${encodeURIComponent(q)}.json?key=${encodeURIComponent(ttKey())}&countrySet=BR&language=pt-BR&limit=8&lat=${c.lat}&lon=${c.lon}`;
   const r = await fetch(u);
   if (r.status === 403 || r.status === 401 || r.status === 429) { ttFalhou = Date.now(); throw new Error('tomtom ' + r.status); }
   if (!r.ok) throw new Error('tomtom ' + r.status);
@@ -181,10 +185,24 @@ async function tomtomGeo(q) {
       exato: (x.type === 'Point Address' || x.type === 'Address Range') && !!a.streetNumber, tipo: x.type === 'Geography' ? 'suburb' : x.type, fonte: 'tomtom' };
   }).filter(c => c.lat > RIO_BOX.s && c.lat < RIO_BOX.n && c.lon > RIO_BOX.w && c.lon < RIO_BOX.e);
 }
-async function buscar(q) {
+// Correios (ViaCEP, grátis): CEP → rua, bairro, cidade. Guardado.
+async function viaCep(cep) {
+  const k = 'cep:' + cep.replace(/\D/g, '');
+  if (k in S.geoCache) return S.geoCache[k];
+  try {
+    const r = await fetch(`https://viacep.com.br/ws/${cep.replace(/\D/g, '')}/json/`); const j = await r.json();
+    const res = j.erro ? null : { rua: j.logradouro || '', bairro: j.bairro || '', cidade: j.localidade || '' };
+    S.geoCache[k] = res; save(); return res;
+  } catch (e) { return null; }
+}
+// Busca nas fontes e junta tudo: quem escolhe é a nota (rua, tipo da via, bairro, número).
+// TomTom com número exato na rua certa já basta; senão compara com o mapa aberto também.
+async function buscar(q, perto) {
   let c = [];
-  if (ttOk()) { try { c = await tomtomGeo(q); } catch (e) { } }
-  if (!c.length) { try { c = await nominatim(q); } catch (e) { } }
+  if (ttOk()) { try { c = await tomtomGeo(q, perto); } catch (e) { } }
+  const qp = partesEnd(q);
+  const bom = c.some(x => x.exato && ruaParecida(qp.rua, x.rua) && (!tipoVia(qp.rua) || tipoVia(qp.rua) === tipoVia(x.rua)) && (!qp.bairro || mesmoNome(x.bairro, qp.bairro)));
+  if (!bom) { try { c = c.concat(await nominatim(q)); } catch (e) { } }
   if (!c.length) { try { c = await photon(q); } catch (e) { } }
   return c;
 }
@@ -204,10 +222,21 @@ async function centroBairro(bairro, cidade) {
 }
 // Nome da rua parecido? (sem acento, sem "Rua/Av", aceita abreviação: "Alm." = "Almirante")
 const PEQ = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+function distEd(a, b) { // quantas letras trocar/tirar/pôr pra uma palavra virar a outra
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
 function ruaParecida(a, b) {
   const tk = x => semAcento(String(x).replace(RE_TIPO_RUA, '')).split(' ').filter(t => t.length > 1 && !PEQ.has(t));
   const A = tk(a), B = tk(b); if (!A.length || !B.length) return false;
-  const bate = t => B.some(u => u === t || (t.length >= 3 && u.startsWith(t)) || (u.length >= 3 && t.startsWith(u)));
+  // aceita abreviação e erro pequeno de leitura do print ("Gafree" = "Gaffree", "Corea" = "Correa")
+  const bate = t => B.some(u => u === t || (t.length >= 3 && u.startsWith(t)) || (u.length >= 3 && t.startsWith(u)) || (Math.min(t.length, u.length) >= 4 && distEd(t, u) <= (Math.min(t.length, u.length) >= 5 ? 2 : 1)));
   return A.filter(bate).length / A.length >= 0.6;
 }
 // Nota de cada resultado: a rua tem que bater; bairro e distância do centro do bairro confirmam.
@@ -232,7 +261,15 @@ function nota(c, p, centro) {
 function geocode(addr, dicaBairro = '') {
   const job = geoQueue.then(async () => {
     const p = partesEnd(addr);
+    // CEP no endereço: confirma rua e bairro pelos Correios (corrige erro de leitura do print)
+    if (p.cep) {
+      const c = await viaCep(p.cep);
+      if (c && c.rua && (!p.rua || ruaParecida(p.rua, c.rua) || ruaParecida(c.rua, p.rua))) { p.rua = c.rua; if (c.bairro) p.bairro = c.bairro; if (c.cidade) p.cidade = c.cidade; }
+      else if (c && !c.rua && c.bairro && !p.bairro) p.bairro = c.bairro; // CEP geral da cidade/bairro
+    }
     if (!p.bairro && dicaBairro) p.bairro = dicaBairro; // veio sem bairro: usa o das outras entregas
+    const fx = S.fixos[chaveEnd(p)];
+    if (fx) return { lat: fx.lat, lon: fx.lon, bairro: p.bairro, exato: true, manual: true }; // ajustado por você
     const key = semAcento([p.rua, p.numero, p.bairro, p.cidade].join('|'));
     if (S.geoCache[key]) return S.geoCache[key];
     if (!p.rua) return null;
@@ -245,7 +282,7 @@ function geocode(addr, dicaBairro = '') {
     if (p.bairro) tries.push(`${p.rua}, ${p.cidade}`);
     let best = null, bn = 1;
     for (const q of tries) {
-      for (const c of await buscar(q)) { const n = nota(c, p, centro); if (n > bn) { bn = n; best = c; } }
+      for (const c of await buscar(q, centro)) { const n = nota(c, p, centro); if (n > bn) { bn = n; best = c; } }
       if (best && (best.exato || !p.numero)) break;   // achou o número (ou não tem número): para
     }
     let res = null;

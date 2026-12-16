@@ -21,7 +21,7 @@ function addEnderecos(lista, origem) {
   for (const end of lista) {
     const k = norm(end);
     if (pend.some(p => norm(p.end) === k)) continue;
-    const p = { id: uid(), end: limparEnd(end) || end, origem, on: true, geo: 'wait' };
+    const p = { id: uid(), end: limparEnd(end, true) || end, origem, on: true, geo: 'wait' };
     pend.push(p); n++;
   }
   pend.filter(p => p.geo === 'wait').forEach(p => localizar(p)); // depois de todos entrarem, pra saber o bairro da maioria
@@ -53,7 +53,7 @@ async function localizar(p) {
       if (r2 && !r2.aprox) { r = r2; p.end = `${q} - ${dica}`; break; }
     }
   }
-  delete p.aprox; delete p.exato;
+  delete p.aprox; delete p.exato; delete p.manual;
   if (r) Object.assign(p, r, { geo: 'ok' }); else { p.geo = 'erro'; p.lat = p.lon = NaN; }
   renderConferirSoft();
 }
@@ -210,8 +210,40 @@ function statusEnd(p) {
   if (p.geo === 'erro') return '<span class="st-bad">Não achei no mapa. Toque no lápis pra corrigir</span>';
   const longe = longeDosOutros(p);
   if (longe) return `<span class="st-bad">Ficou a ${Math.round(longe)} km das outras entregas. Confira o endereço</span>`;
-  if (p.aprox) return `<span class="st-warn">Rua não achada: usei o centro de ${esc(p.bairro)}. O Waze busca pelo endereço escrito</span>`;
+  if (p.manual) return '<span class="st-ok">Ponto ajustado por você ✓</span>';
+  if (p.aprox) return `<span class="st-warn">Rua não achada: usei o centro de ${esc(p.bairro)}. Toque no alfinete e marque o lugar</span>`;
+  if (p.exato) return '<span class="st-ok">Achado no número ✓</span>';
+  if (partesEnd(p.end).numero) return '<span class="st-warn">Rua certa, número aproximado. O Waze acha o número; pra marcar a porta, toque no alfinete</span>';
   return '<span class="st-ok">Achado no mapa</span>';
+}
+// Mapa pra arrastar o alfinete até a porta certa. O ponto fica guardado pra sempre nesse endereço.
+async function ajustarNoMapa(p) {
+  const P = partesEnd(p.end);
+  let pos = hasLL(p) ? { lat: p.lat, lon: p.lon } : (await centroBairro(P.bairro, P.cidade).catch(() => null)) || { lat: -22.9068, lon: -43.1729 };
+  let mm = null;
+  const v = await dialog(`<h3>Ajustar no mapa</h3>
+    <p class="muted small" style="margin:0">${esc(limparEnd(p.end))}</p>
+    <div id="aj-map" style="height:min(55dvh,380px);border-radius:14px;overflow:hidden;border:2px solid var(--line)"></div>
+    <p class="muted small" style="margin:0">Arraste o mapa ou toque no lugar certo da entrega.</p>
+    <input type="hidden" name="lat" value="${pos.lat}"><input type="hidden" name="lon" value="${pos.lon}">`, {
+    ok: 'Guardar ponto',
+    onOpen: f => {
+      mm = L.map('aj-map', { zoomControl: true, attributionControl: false }).setView([pos.lat, pos.lon], hasLL(p) && !p.aprox ? 18 : 16);
+      fundoMapa(mm);
+      const mk = L.marker([pos.lat, pos.lon], { draggable: true }).addTo(mm);
+      const set = ll => { mk.setLatLng(ll); f.lat.value = ll.lat; f.lon.value = ll.lng; };
+      mk.on('dragend', () => set(mk.getLatLng()));
+      mm.on('click', e => set(e.latlng));
+      setTimeout(() => mm.invalidateSize(), 150);
+    }
+  });
+  if (mm) mm.remove();
+  if (!v) return null;
+  const r = { lat: +v.lat, lon: +v.lon };
+  S.fixos[chaveEnd({ ...P, bairro: P.bairro || p.bairro || '' })] = r;
+  if (!P.bairro && p.bairro) S.fixos[chaveEnd(P)] = r; // vale também sem o bairro escrito
+  save(true);
+  return r;
 }
 function renderConferir() {
   const a = descPonto('ini'), b = descPonto('fim');
@@ -229,6 +261,7 @@ function renderConferir() {
       </div>
       <div class="col g6">
         <button class="sq-btn" data-k="ed" aria-label="Editar endereço"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
+        <button class="sq-btn" data-k="aj" aria-label="Ajustar o ponto no mapa"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg></button>
         <button class="sq-btn" data-k="rm" aria-label="Remover endereço"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
     </div>`).join('') : '<p class="empty">Leia um print ou digite um endereço pra começar.</p>';
@@ -244,7 +277,11 @@ $('#conf-list').addEventListener('click', async e => {
   if (k === 'rm') { pend = pend.filter(x => x !== p); renderConferir(); }
   if (k === 'ed') {
     const v = await dialog(`<h3>Corrigir endereço</h3><label class="lbl" for="d-e">Endereço com número e bairro</label><input id="d-e" name="end" value="${esc(p.end)}" required>`, { ok: 'Salvar' });
-    if (v && v.end.trim()) { p.end = limparEnd(arrumarEnd(v.end.trim())) || v.end.trim(); localizar(p); }
+    if (v && v.end.trim()) { p.end = limparEnd(arrumarEnd(v.end.trim()), true) || v.end.trim(); localizar(p); }
+  }
+  if (k === 'aj') {
+    const r = await ajustarNoMapa(p);
+    if (r) { Object.assign(p, r, { geo: 'ok', exato: true, manual: true, aprox: false }); renderConferir(); toast('Ponto guardado: da próxima vez esse endereço já cai aqui'); }
   }
 });
 $$('.ab-row').forEach(b => b.onclick = () => { abaPonto = b.dataset.ponto; goScr('pontos'); });
