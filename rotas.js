@@ -163,8 +163,82 @@ $('#b-ver-end').onclick = () => goScr('conferir');
 
 /* ---------- Digitar / colar ---------- */
 async function digitar(titulo = 'Digitar endereço') {
-  const v = await dialog(`<h3>${titulo}</h3><label class="lbl" for="d-end">Endereço com número e bairro</label><input id="d-end" name="end" placeholder="Rua Uruguai, 380 - Andaraí" required>`, { ok: 'Adicionar' });
+  const v = await dialog(`<h3>${titulo}</h3><label class="lbl" for="d-end">Comece a digitar: número e pedaço da rua</label>
+    <input id="d-end" name="end" placeholder="Ex.: 50 candi" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="d-sug" class="sug"></div>`, { ok: 'Adicionar', onOpen: f => autocompletar($('#d-end', f), $('#d-sug', f)) });
   return v && v.end.trim() ? arrumarEnd(v.end.trim()) : null;
+}
+
+/* ---------- Autocompletar endereço (Photon: grátis, sem chave) ----------
+   "50 candi" → "Rua Cândido Gaffrée, 50 - Urca - CEP 22291-080". O CEP certo do trecho vem dos Correios. */
+function pertoDeQuem() {
+  const v = pend.filter(p => p.geo === 'ok' && hasLL(p));
+  if (v.length) return { lat: v.reduce((a, p) => a + p.lat, 0) / v.length, lon: v.reduce((a, p) => a + p.lon, 0) / v.length };
+  if (S.km.last && Date.now() - S.km.last.ts < 1800e3) return S.km.last;
+  return { lat: -22.93, lon: -43.25 };
+}
+async function sugestoes(txt, signal) {
+  const num = (txt.match(/\b(\d{1,5})\b/) || [])[1] || '';
+  const q = txt.replace(/\b\d{1,5}\b/, ' ').replace(/[,-]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (q.replace(/[^A-Za-zÀ-ÿ]/g, '').length < 3) return [];
+  const c = pertoDeQuem();
+  const u = `https://photon.komoot.io/api/?limit=12&layer=street&lat=${c.lat}&lon=${c.lon}&bbox=${RIO_BOX.w},${RIO_BOX.s},${RIO_BOX.e},${RIO_BOX.n}&q=` + encodeURIComponent(q);
+  const j = await (await fetch(u, { signal })).json();
+  const vistos = new Map();
+  for (const f of j.features || []) {
+    const p = f.properties || {}; if (!p.name) continue;
+    const bairro = p.district || p.locality || '', cidade = p.city || '';
+    const k = semAcento(p.name + '|' + bairro);
+    if (!vistos.has(k)) vistos.set(k, { rua: p.name, bairro, cidade, ceps: new Set(), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
+    if (p.postcode) vistos.get(k).ceps.add(p.postcode);
+  }
+  return [...vistos.values()].slice(0, 6).map(x => ({ ...x, num, cep: x.ceps.size === 1 ? [...x.ceps][0] : '' }));
+}
+// CEP do trecho da rua pelo número (Correios: "de 0188 a 0528 - lado par", "até 0223 - lado ímpar", "de 1001 ao fim")
+function cepServe(compl, n) {
+  if (!compl) return true;
+  const t = semAcento(compl);
+  if (n % 2 === 0 && /lado impar/.test(t)) return false;
+  if (n % 2 === 1 && /lado par/.test(t)) return false;
+  const nums = (t.match(/\d+/g) || []).map(Number);
+  if (/^ate\b/.test(t)) return n <= Math.max(...nums);
+  if (/ao fim/.test(t)) return n >= Math.min(...nums);
+  if (/^de\b/.test(t) && nums.length >= 2) return n >= Math.min(...nums) && n <= Math.max(...nums);
+  return true;
+}
+async function cepDoNumero(s) {
+  try {
+    const nome = s.rua.replace(RE_TIPO_RUA, '').trim();
+    const L = await (await fetch(`https://viacep.com.br/ws/RJ/${encodeURIComponent(s.cidade || 'Rio de Janeiro')}/${encodeURIComponent(nome)}/json/`)).json();
+    const daRua = (Array.isArray(L) ? L : []).filter(x => ruaParecida(s.rua, x.logradouro) && (!s.bairro || mesmoNome(x.bairro, s.bairro)));
+    const n = parseInt(s.num, 10);
+    const ok = n ? daRua.filter(x => cepServe(x.complemento, n)) : daRua;
+    return (ok.length === 1 ? ok[0] : daRua.length === 1 ? daRua[0] : null)?.cep || '';
+  } catch (e) { return ''; }
+}
+const textoSug = s => [s.rua + (s.num ? ', ' + s.num : ''), s.bairro, s.cep ? 'CEP ' + s.cep : ''].filter(Boolean).join(' - ');
+function autocompletar(inp, box) {
+  let t = 0, ctl = null, lista = [];
+  const mostrar = () => {
+    box.innerHTML = lista.map((s, i) => `<button type="button" class="sug-i" data-i="${i}"><b>${esc(s.rua)}${s.num ? ', ' + esc(s.num) : ''}</b><small>${esc([s.bairro, s.cidade !== 'Rio de Janeiro' ? s.cidade : '', s.cep ? 'CEP ' + s.cep : ''].filter(Boolean).join(' · '))}</small></button>`).join('');
+  };
+  inp.addEventListener('input', () => {
+    clearTimeout(t); if (ctl) ctl.abort();
+    if (inp.dataset.escolhido === inp.value) return;
+    t = setTimeout(async () => {
+      ctl = new AbortController();
+      try { lista = await sugestoes(inp.value, ctl.signal); mostrar(); } catch (e) { }
+    }, 300);
+  });
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('.sug-i'); if (!b) return;
+    const s = lista[+b.dataset.i];
+    inp.value = textoSug(s); inp.dataset.escolhido = inp.value; box.innerHTML = '';
+    if (!s.num) { inp.value = s.rua + ', '; inp.focus(); toast('Agora digite o número'); return; } // falta o número
+    box.innerHTML = `<div class="sug-ok">✓ ${esc(inp.value)}</div>`;
+    const cep = await cepDoNumero(s); if (cep) { s.cep = cep; inp.value = textoSug(s); inp.dataset.escolhido = inp.value; }
+    box.innerHTML = `<div class="sug-ok">✓ ${esc(inp.value)}<small>Confira e toque em ${esc($('button[value=ok]', inp.form).textContent)}</small></div>`;
+  });
 }
 $('#b-digitar').onclick = async () => { const a = await digitar(); if (a) { addEnderecos([a], 'digitado'); goScr('conferir'); } };
 $('#b-add-dig').onclick = async () => { const a = await digitar(); if (a) { addEnderecos([a], 'digitado'); renderConferir(); } };
@@ -276,7 +350,7 @@ $('#conf-list').addEventListener('click', async e => {
   if (k === 'on') { p.on = e.target.checked; renderConferir(); }
   if (k === 'rm') { pend = pend.filter(x => x !== p); renderConferir(); }
   if (k === 'ed') {
-    const v = await dialog(`<h3>Corrigir endereço</h3><label class="lbl" for="d-e">Endereço com número e bairro</label><input id="d-e" name="end" value="${esc(p.end)}" required>`, { ok: 'Salvar' });
+    const v = await dialog(`<h3>Corrigir endereço</h3><label class="lbl" for="d-e">Endereço com número e bairro</label><input id="d-e" name="end" value="${esc(p.end)}" required autocomplete="off" spellcheck="false"><div id="d-sug" class="sug"></div>`, { ok: 'Salvar', onOpen: f => autocompletar($('#d-e', f), $('#d-sug', f)) });
     if (v && v.end.trim()) { p.end = limparEnd(arrumarEnd(v.end.trim()), true) || v.end.trim(); localizar(p); }
   }
   if (k === 'aj') {
