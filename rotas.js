@@ -292,7 +292,10 @@ async function calcularRota(ini, stops, fim) {
   const ok = stops.filter(hasLL), sem = stops.filter(s => !hasLL(s));
   const pts = [ini, ...ok, ...(fim ? [fim] : [])];
   let m;
-  try { m = (await osrmTable(pts)).dist; } catch (e) { m = matrizReta(pts); }
+  // Custo de cada trecho = minutos + km pelas ruas (respeitando mão e contramão).
+  // Assim a ordem escolhida é a de menor tempo e menor km juntos.
+  try { const T = await osrmTable(pts); m = T.dist.map((r, i) => r.map((km, j) => km + (T.dur[i][j] ?? 1e9) / 60)); }
+  catch (e) { m = matrizReta(pts); }
   const ord = melhorOrdem(m, !!fim);
   const ordered = ord.map(i => ok[i - 1]);
   const seq = [ini, ...ordered, ...(fim ? [fim] : [])];
@@ -407,7 +410,8 @@ function renderRota() {
     (R.fim ? abRow(pinH, 'Termina', R.fim.tipo === 'gps' ? 'Onde você começou' : `${R.fim.nome}, ${R.fim.end}`, null) : abRow(pinH, 'Termina', 'na última entrega', null));
   // Google Maps com o que falta
   const rest = R.stops.filter(s => !s.done);
-  const pt = s => hasLL(s) ? `${s.lat},${s.lon}` : comCidade(s.end);
+  // Endereço com número que o mapa aberto não achou exato: manda o texto, pro Google achar o número certo
+  const pt = s => hasLL(s) && (s.exato || s.tipo || !partesEnd(s.end || '').numero) ? `${s.lat},${s.lon}` : comCidade(expandEnd(limparEnd(s.end)));
   const dest = R.fim ? R.fim : rest[rest.length - 1];
   const wps = (R.fim ? rest : rest.slice(0, -1)).slice(0, 9);
   $('#b-maps').href = dest ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(pt(dest)) + (wps.length ? '&waypoints=' + encodeURIComponent(wps.map(pt).join('|')) : '') : '#';
