@@ -8,7 +8,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Dados guardados no celular ---------- */
 const KEY = 'rotas-entregas-v1';
-const GEO_V = 4; // muda quando a busca de endereço melhora (descarta resultados antigos)
+const GEO_V = 5; // muda quando a busca de endereço melhora (descarta resultados antigos)
 const DEF = {
   places: [],            // {id, nome, end, lat, lon, bairro}
   ini: 'gps', fim: 'ultima',
@@ -226,6 +226,7 @@ function geocode(addr) {
     let res = null;
     if (best) res = { lat: best.lat, lon: best.lon, bairro: best.bairro || p.bairro, exato: best.exato && !!p.numero };
     else if (centro) res = { lat: centro.lat, lon: centro.lon, bairro: p.bairro, exato: false, aprox: true };
+    if (res && !res.aprox) res = await naRua(res, p.rua);
     if (res) { S.geoCache[key] = res; save(); }
     return res;
   });
@@ -246,6 +247,20 @@ async function osrmRoute(pts) {
   if (!r.ok) throw new Error('osrm'); const j = await r.json(); if (j.code !== 'Ok') throw new Error(j.code);
   const rt = j.routes[0];
   return { km: rt.distance / 1000, min: rt.duration / 60, geom: rt.geometry.coordinates.map(c => [c[1], c[0]]), legs: rt.legs.map(l => l.distance / 1000) };
+}
+// Gruda o ponto na rua mais próxima por onde carro/moto passa (a busca às vezes cai no meio do
+// quarteirão, num beco ou numa área só de pedestres). Só move até 150 m; sem internet, deixa como está.
+async function naRua(p, rua = '') {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(`${OSRM}/nearest/v1/driving/${ll(p)}?number=4`, { signal: ctl.signal });
+    clearTimeout(t);
+    const j = await r.json(), ws = j.code === 'Ok' && j.waypoints || [];
+    // prefere a rua do endereço (evita grudar na rua da esquina); senão, a mais próxima
+    const w = (rua && ws.find(w => w.name && ruaParecida(w.name, rua) && w.distance <= 150)) || ws[0];
+    if (w && w.distance <= 150) return { ...p, lat: w.location[1], lon: w.location[0], rua: w.name || '' };
+  } catch (e) { }
+  return p;
 }
 // Distância por ruas entre 2 pontos (usada no KM quando o sinal cai). Sem internet: linha reta × fator.
 async function distRuas(a, b) {

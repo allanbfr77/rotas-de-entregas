@@ -344,11 +344,27 @@ function mkIcon(txt, bg, ring) {
   return L.divIcon({ className: '', html: `<div class="mk" style="background:${bg}">${txt}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
 }
 const CASA = '<svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:#fff;stroke-width:2.6"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>';
+// Fundo do mapa: estilo limpo parecido com o Google (OpenFreeMap, grátis e sem chave, dados do OpenStreetMap).
+// Se o celular não conseguir desenhar (sem WebGL ou sem internet pro estilo), usa o mapa padrão do OpenStreetMap.
+const carregarCSS = href => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); };
+async function fundoMapa(m) {
+  const padrao = () => L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+  try {
+    if (!window.maplibregl) {
+      carregarCSS('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css');
+      await carregarScript('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js');
+      await carregarScript('https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js');
+    }
+    const c = document.createElement('canvas');
+    if (!(c.getContext('webgl2') || c.getContext('webgl'))) throw new Error('sem webgl');
+    L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/liberty', attribution: '© OpenFreeMap © OpenStreetMap' }).addTo(m);
+  } catch (e) { padrao(); }
+}
 function desenharMapa() {
   const R = S.route; if (!R || !window.L) return;
   if (!map) {
     map = L.map('map', { zoomControl: false, attributionControl: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    fundoMapa(map);
   }
   if (mapLayer) mapLayer.remove();
   mapLayer = L.layerGroup().addTo(map);
