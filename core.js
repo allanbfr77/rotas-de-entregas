@@ -66,7 +66,7 @@ function toast(t, ms = 2600) { const el = $('#toast'); el.textContent = t; el.cl
 function dialog(html, { onOpen, ok = 'Salvar', danger } = {}) {
   return new Promise(res => {
     const dlg = $('#dlg'), f = $('#dlg-form');
-    f.innerHTML = html + `<div class="grid2"><button type="button" class="btn sec" value="x">Cancelar</button><button class="btn ${danger ? 'pri dark' : 'pri'}" value="ok" style="min-height:52px;font-size:16px">${esc(ok)}</button></div>`;
+    f.innerHTML = html + `<div class="grid2 dlg-acts"><button type="button" class="btn sec" value="x">Cancelar</button><button class="btn ${danger ? 'pri dark' : 'pri'}" value="ok" style="min-height:52px;font-size:16px">${esc(ok)}</button></div>`;
     let done = false;
     const end = v => { if (done) return; done = true; dlg.close(); res(v); };
     f.onsubmit = e => {
@@ -84,6 +84,22 @@ function dialog(html, { onOpen, ok = 'Salvar', danger } = {}) {
   });
 }
 const confirmar = (titulo, txt, ok = 'Sim') => dialog(`<h3>${esc(titulo)}</h3><p style="margin:0">${esc(txt)}</p>`, { ok, danger: true }).then(v => !!v);
+
+/* ---------- Teclado do celular: janela cabe acima dele ---------- */
+(() => {
+  const vv = window.visualViewport; if (!vv) return;
+  const upd = () => {
+    const r = document.documentElement.style;
+    r.setProperty('--vvh', vv.height + 'px'); r.setProperty('--vvt', vv.offsetTop + 'px');
+    document.documentElement.classList.toggle('kb', vv.height < window.innerHeight * 0.8);
+  };
+  vv.addEventListener('resize', upd); vv.addEventListener('scroll', upd); upd();
+})();
+// campo tocado dentro da janela: rola até ele ficar visível
+document.addEventListener('focusin', e => {
+  if (!e.target.closest('dialog') || !e.target.matches('input,textarea,select')) return;
+  setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+});
 
 /* ---------- Endereços: limpar, localizar no mapa ---------- */
 const RJ_BOX = { s: -23.40, n: -20.75, w: -44.95, e: -40.90 }; // estado do RJ

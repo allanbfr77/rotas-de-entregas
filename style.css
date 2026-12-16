@@ -139,7 +139,10 @@ textarea{padding:12px 14px;min-height:120px;resize:vertical}
 .tabs button.on{color:var(--or)}
 .tabs button.on svg{stroke-width:2.4}
 
-dialog{border:0;border-radius:20px;padding:0;width:min(92vw,460px);max-height:90dvh;color:var(--ink)}
+dialog{border:0;border-radius:20px;padding:0;width:min(92vw,460px);max-height:calc(var(--vvh,100dvh) - 24px);overflow-y:auto;overscroll-behavior:contain;color:var(--ink)}
+html.kb dialog[open]{top:calc(var(--vvt,0px) + 8px);bottom:auto;margin:0 auto;max-height:calc(var(--vvh,100dvh) - 16px)}
+.dlg-acts{position:sticky;bottom:0;background:#fff;margin:0 -20px -20px;padding:10px 20px 20px;box-shadow:0 -8px 12px -10px #0003}
+#dlg-form textarea{min-height:96px}
 dialog::backdrop{background:#0008}
 #dlg-form{padding:20px;display:flex;flex-direction:column;gap:12px}
 #dlg-form h3{margin:0;font-size:20px}
