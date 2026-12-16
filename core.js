@@ -8,7 +8,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Dados guardados no celular ---------- */
 const KEY = 'rotas-entregas-v1';
-const GEO_V = 2; // muda quando a busca de endereço melhora (descarta resultados antigos)
+const GEO_V = 4; // muda quando a busca de endereço melhora (descarta resultados antigos)
 const DEF = {
   places: [],            // {id, nome, end, lat, lon, bairro}
   ini: 'gps', fim: 'ultima',
@@ -90,60 +90,126 @@ const RJ_BOX = { s: -23.40, n: -20.75, w: -44.95, e: -40.90 }; // estado do RJ
 const RIO_BOX = { s: -23.10, n: -22.55, w: -43.85, e: -42.75 }; // Grande Rio (capital, Niterói, Baixada)
 const inRJ = p => p.lat > RJ_BOX.s && p.lat < RJ_BOX.n && p.lon > RJ_BOX.w && p.lon < RJ_BOX.e;
 
-function limparEnd(a) {
-  return a
-    .replace(/(^|[\s,])(ap(to|artamento)?|apt|bl(oco)?|casa|sala|loja|lote|lt|qd|quadra|andar)\.?\s*(\d+[A-Za-z]?|[A-Z])(?![A-Za-zÀ-ÿ0-9])/gi, '$1')
-    .replace(/,\s*(fundos|frente|cobertura|cob)\b\.?/gi, '')
-    .replace(/\bCEP[:\s]*/i, '')
-    .replace(/\s{2,}/g, ' ').replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/[,\s-]+$/, '').trim();
-}
+const CIDADES = ['Rio de Janeiro', 'Niterói', 'São Gonçalo', 'Duque de Caxias', 'Nova Iguaçu', 'São João de Meriti', 'Belford Roxo', 'Nilópolis', 'Mesquita', 'Queimados', 'Itaboraí', 'Maricá', 'Magé', 'Japeri', 'Seropédica', 'Itaguaí', 'Guapimirim', 'Petrópolis'];
+const semAcento = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const RE_TIPO_RUA = /^(rua|r\.|avenida|av\.?|estrada|estr\.?|travessa|trav\.?|tv\.?|pra[çc]a|p[çc]a\.?|alameda|al\.?|rodovia|rod\.?|largo|lgo\.?|ladeira|lad\.?|beco|vila|servid[ãa]o|caminho|via|condom[ií]nio)\b/i;
+const RE_COMPL = /^(ap(to|artamento)?|apt|bl(oco)?|casa|sala|loja|lote|lt|qd|quadra|andar|fundos|frente|cobertura|cob|cond(om[ií]nio)?|torre|edif[ií]cio|ed|portaria|port|kit|kitnet|sobrado|lj|sl|conj(unto)?|perto|pr[oó]x(imo)?|em frente|ao lado|ref(er[eê]ncia)?)\b/i;
+
 const expandEnd = a => a
   .replace(/^R\.\s*/i, 'Rua ').replace(/^Av\.?\s+/i, 'Avenida ').replace(/^Estr\.?\s+/i, 'Estrada ')
   .replace(/^Tv\.?\s+|^Trav\.?\s+/i, 'Travessa ').replace(/^P[çc]a\.?\s+/i, 'Praça ').replace(/^Al\.?\s+/i, 'Alameda ').replace(/^Lgo\.?\s+/i, 'Largo ').replace(/^Lad\.?\s+/i, 'Ladeira ');
+
+// Separa o endereço em rua, número, bairro e cidade. Ignora complemento (apto, bloco…), CEP e lixo do print.
+function partesEnd(a) {
+  let s = ' ' + expandEnd(String(a).trim()) + ' ';
+  const cep = (s.match(/\b\d{5}-?\d{3}\b/) || [''])[0];
+  s = s.replace(/\bCEP[:\s]*/i, ' ').replace(/\b\d{5}-?\d{3}\b/, ' ')
+    .replace(/\bs\s*\/\s*n\b|\bsn\b|\bsem n[úu]mero\b/gi, ' , ')            // sem número
+    .replace(/[,\s]n[º°o]?\s*\.?\s*(\d{1,5})\b/gi, ', $1')                   // N 420, nº 420, n. 420
+    .replace(/\s+[-–—]\s+/g, ' , ').replace(/[()]/g, ' ').replace(/\s\/\s*\S{0,3}\s/g, ' , ');
+  const segs = s.split(',').map(x => x.replace(/\s{2,}/g, ' ').trim()).filter(x => x && !/^[\W_]+$/.test(x));
+  let rua = '', numero = '', bairro = '', cidade = '';
+  for (let i = 0; i < segs.length; i++) {
+    let g = segs[i];
+    if (!rua) {
+      const m = g.match(/^(.*?[A-Za-zÀ-ÿ.])\s+(\d{1,5}[A-Za-z]?)$/); // "Rua X 300"
+      if (m && RE_TIPO_RUA.test(m[1])) { rua = m[1]; numero = m[2]; continue; }
+      if (RE_TIPO_RUA.test(g) || i === 0) { rua = g; continue; }
+    }
+    if (RE_COMPL.test(g)) continue;
+    if (/^\d{1,5}[A-Za-z]?$/.test(g)) { if (!numero) numero = g; continue; }  // número (ou resto de complemento)
+    if (/^(rj|rio)$/i.test(g)) continue;
+    const g2 = g.replace(/\s*[-/]?\s*\b(rj|brasil)\b\.?$/i, '').trim();
+    const cid = CIDADES.find(c => semAcento(c) === semAcento(g2));
+    if (cid) { cidade = cid; continue; }
+    if (/[A-Za-zÀ-ÿ]{3,}/.test(g2) && !/\d{3,}/.test(g2)) bairro = g2;            // último nome que sobrou = bairro
+  }
+  return { rua: rua.replace(/\s+\d{1,5}[A-Za-z]?$/, '').trim(), numero, bairro, cidade: cidade || 'Rio de Janeiro', cep };
+}
+// Endereço limpo (sem complemento) para mostrar/abrir no Waze
+function limparEnd(a) { const p = partesEnd(a); return [p.rua + (p.numero ? ', ' + p.numero : ''), p.bairro].filter(Boolean).join(' - '); }
 const comCidade = a => /rio de janeiro|niter[oó]i|s[aã]o gon[cç]alo|duque de caxias|nova igua[cç]u|\b[- ,]rj\b/i.test(a) ? a : a + ', Rio de Janeiro, RJ';
 
 let geoQueue = Promise.resolve(), lastNom = 0;
-async function nominatim(q, box = RJ_BOX) {
+const bairroDe = a => a.suburb || a.neighbourhood || a.city_district || a.quarter || a.residential || '';
+async function nominatim(q, box = RIO_BOX) {
   const wait = Math.max(0, 1100 - (Date.now() - lastNom)); if (wait) await sleep(wait);
   lastNom = Date.now();
-  const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&addressdetails=1&accept-language=pt-BR&bounded=1'
+  const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=br&addressdetails=1&accept-language=pt-BR&bounded=1'
     + `&viewbox=${box.w},${box.n},${box.e},${box.s}&q=` + encodeURIComponent(q);
   const r = await fetch(u, { headers: { 'Accept': 'application/json' } });
   if (!r.ok) throw new Error('nominatim ' + r.status);
-  const j = await r.json(); if (!j.length) return null;
-  const a = j[0].address || {};
-  return { lat: +j[0].lat, lon: +j[0].lon, bairro: a.suburb || a.neighbourhood || a.city_district || a.quarter || a.city || '', exato: !!a.house_number };
+  return (await r.json()).map(x => { const a = x.address || {}; return { lat: +x.lat, lon: +x.lon, bairro: bairroDe(a), cidade: a.city || a.town || a.municipality || '', rua: a.road || '', exato: !!a.house_number, tipo: x.addresstype || x.type }; });
 }
 async function photon(q) {
-  const u = 'https://photon.komoot.io/api/?limit=1&lat=-22.9&lon=-43.3&q=' + encodeURIComponent(q);
+  const u = 'https://photon.komoot.io/api/?limit=5&lat=-22.9&lon=-43.3&q=' + encodeURIComponent(q);
   const r = await fetch(u); if (!r.ok) throw new Error('photon ' + r.status);
-  const j = await r.json(); const f = j.features && j.features[0]; if (!f) return null;
-  const p = f.properties || {};
-  return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], bairro: p.district || p.locality || p.city || '', exato: !!p.housenumber };
+  const j = await r.json();
+  return (j.features || []).map(f => { const p = f.properties || {}; return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], bairro: p.district || p.locality || '', cidade: p.city || '', rua: p.street || p.name || '', exato: !!p.housenumber, tipo: p.osm_value }; })
+    .filter(c => c.lat > RIO_BOX.s && c.lat < RIO_BOX.n && c.lon > RIO_BOX.w && c.lon < RIO_BOX.e);
 }
-// Localiza um endereço. Tenta completo; se não achar, tenta sem número/complemento.
+async function buscar(q) {
+  let c = [];
+  try { c = await nominatim(q); } catch (e) { }
+  if (!c.length) { try { c = await photon(q); } catch (e) { } }
+  return c;
+}
+const mesmoNome = (a, b) => { a = semAcento(a); b = semAcento(b); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
+const RAIO_BAIRRO = 4; // km: tolerância em volta do centro do bairro
+
+// Centro do bairro (guardado), usado para conferir se o resultado faz sentido
+async function centroBairro(bairro, cidade) {
+  if (!bairro) return null;
+  const key = 'bairro:' + semAcento(bairro + ' ' + cidade);
+  if (key in S.geoCache) return S.geoCache[key];
+  const c = await buscar(`${bairro}, ${cidade}, RJ`);
+  const best = c.find(x => mesmoNome(x.bairro, bairro) || ['suburb', 'neighbourhood', 'quarter', 'city_district', 'borough', 'island', 'locality', 'residential', 'administrative'].includes(x.tipo)) || null;
+  const res = best ? { lat: best.lat, lon: best.lon } : null;
+  S.geoCache[key] = res; save();
+  return res;
+}
+// Nome da rua parecido? (sem acento, sem "Rua/Av", aceita abreviação: "Alm." = "Almirante")
+const PEQ = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+function ruaParecida(a, b) {
+  const tk = x => semAcento(String(x).replace(RE_TIPO_RUA, '')).split(' ').filter(t => t.length > 1 && !PEQ.has(t));
+  const A = tk(a), B = tk(b); if (!A.length || !B.length) return false;
+  const bate = t => B.some(u => u === t || (t.length >= 3 && u.startsWith(t)) || (u.length >= 3 && t.startsWith(u)));
+  return A.filter(bate).length / A.length >= 0.6;
+}
+// Nota de cada resultado: a rua tem que bater; bairro e distância do centro do bairro confirmam.
+function nota(c, p, centro) {
+  if (!ruaParecida(p.rua, c.rua)) return -99;
+  let n = 2;
+  if (p.bairro && mesmoNome(c.bairro, p.bairro)) n += 4;
+  if (centro) { const d = hav(centro, c); if (d <= RAIO_BAIRRO) n += 3; else if (d > 10) return -99; }
+  else if (p.bairro && c.bairro && !mesmoNome(c.bairro, p.bairro)) n -= 1;
+  if (c.exato) n += 2;
+  if (c.cidade && !mesmoNome(c.cidade, p.cidade)) n -= 3;
+  return n;
+}
+// Localiza um endereço. Só aceita resultado com a mesma rua, no bairro escrito (ou perto dele).
+// Se não achar a rua, usa o centro do bairro e marca como aproximado.
 function geocode(addr) {
   const job = geoQueue.then(async () => {
-    const base = expandEnd(limparEnd(addr));
-    const key = base.toLowerCase();
+    const p = partesEnd(addr);
+    const key = semAcento([p.rua, p.numero, p.bairro, p.cidade].join('|'));
     if (S.geoCache[key]) return S.geoCache[key];
-    const tries = [comCidade(base)];
-    const semBairro = base.split(/\s+-\s+/)[0];
-    if (semBairro !== base) tries.push(comCidade(semBairro + ', ' + base.split(/\s+-\s+/).slice(1).join(' ')));
-    const semNum = base.replace(/,\s*\d+[a-z]?\b/i, '');
-    if (semNum !== base) tries.push(comCidade(semNum));
-    let res = null;
-    const inBox = (p, b) => p.lat > b.s && p.lat < b.n && p.lon > b.w && p.lon < b.e;
-    // 1º: Grande Rio; 2º: outro serviço de mapa (Grande Rio); 3º: estado todo
+    if (!p.rua) return null;
+    const centro = await centroBairro(p.bairro, p.cidade);
+    const B = p.bairro ? p.bairro + ', ' : '';
+    const tries = [];
+    if (p.numero) tries.push(`${p.rua}, ${p.numero}, ${B}${p.cidade}`);
+    if (p.numero && p.bairro) tries.push(`${p.rua}, ${p.numero}, ${p.cidade}`);
+    tries.push(`${p.rua}, ${B}${p.cidade}`);
+    if (p.bairro) tries.push(`${p.rua}, ${p.cidade}`);
+    let best = null, bn = 1;
     for (const q of tries) {
-      try { res = await nominatim(q, RIO_BOX); } catch (e) { res = null; }
-      if (!res) { try { res = await photon(q); if (res && !inBox(res, RIO_BOX)) res = null; } catch (e) { res = null; } }
-      if (res) break;
+      for (const c of await buscar(q)) { const n = nota(c, p, centro); if (n > bn) { bn = n; best = c; } }
+      if (best && (best.exato || !p.numero)) break;   // achou o número (ou não tem número): para
     }
-    if (!res) for (const q of tries) {
-      try { res = await nominatim(q, RJ_BOX); } catch (e) { res = null; }
-      if (res && inRJ(res)) break; res = null;
-    }
+    let res = null;
+    if (best) res = { lat: best.lat, lon: best.lon, bairro: best.bairro || p.bairro, exato: best.exato && !!p.numero };
+    else if (centro) res = { lat: centro.lat, lon: centro.lon, bairro: p.bairro, exato: false, aprox: true };
     if (res) { S.geoCache[key] = res; save(); }
     return res;
   });

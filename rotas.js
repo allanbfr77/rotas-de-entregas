@@ -20,7 +20,7 @@ function addEnderecos(lista, origem) {
   for (const end of lista) {
     const k = norm(end);
     if (pend.some(p => norm(p.end) === k)) continue;
-    const p = { id: uid(), end, origem, on: true, geo: 'wait' };
+    const p = { id: uid(), end: limparEnd(end) || end, origem, on: true, geo: 'wait' };
     pend.push(p); n++;
     localizar(p);
   }
@@ -30,6 +30,7 @@ const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').repla
 async function localizar(p) {
   p.geo = 'wait'; renderConferirSoft();
   const r = await geocode(p.end).catch(() => null);
+  delete p.aprox; delete p.exato;
   if (r) Object.assign(p, r, { geo: 'ok' }); else { p.geo = 'erro'; p.lat = p.lon = NaN; }
   renderConferirSoft();
 }
@@ -163,6 +164,22 @@ function descPonto(which) {
   if (!p) { S[which] = which === 'ini' ? 'gps' : 'ultima'; return descPonto(which); }
   return { lbl: (which === 'ini' ? 'Começa em · ' : 'Termina em · ') + p.nome, end: p.end };
 }
+// Distância de cada endereço até o meio dos outros: denuncia endereço achado no lugar errado
+function longeDosOutros(p) {
+  const outros = pend.filter(x => x !== p && x.on && x.geo === 'ok' && hasLL(x));
+  if (!hasLL(p) || outros.length < 2) return 0;
+  const med = k => { const v = outros.map(x => x[k]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  const d = hav(p, { lat: med('lat'), lon: med('lon') });
+  return d > 15 ? d : 0;
+}
+function statusEnd(p) {
+  if (p.geo === 'wait') return '<span class="st-wait">Procurando no mapa…</span>';
+  if (p.geo === 'erro') return '<span class="st-bad">Não achei no mapa. Toque no lápis pra corrigir</span>';
+  const longe = longeDosOutros(p);
+  if (longe) return `<span class="st-bad">Ficou a ${Math.round(longe)} km das outras entregas. Confira o endereço</span>`;
+  if (p.aprox) return `<span class="st-warn">Rua não achada: usei o centro de ${esc(p.bairro)}. O Waze busca pelo endereço escrito</span>`;
+  return '<span class="st-ok">Achado no mapa</span>';
+}
 function renderConferir() {
   const a = descPonto('ini'), b = descPonto('fim');
   $('#ini-lbl').textContent = a.lbl; $('#ini-end').textContent = a.end;
@@ -175,7 +192,7 @@ function renderConferir() {
       <div class="col g4 grow">
         <span class="end">${esc(p.end)}</span>
         <span class="small muted">${esc([p.bairro, p.origem].filter(Boolean).join(' · '))}</span>
-        ${p.geo === 'ok' ? '<span class="st-ok">Achado no mapa</span>' : p.geo === 'erro' ? '<span class="st-bad">Não achei no mapa. Toque no lápis pra corrigir</span>' : '<span class="st-wait">Procurando no mapa…</span>'}
+        ${statusEnd(p)}
       </div>
       <div class="col g6">
         <button class="sq-btn" data-k="ed" aria-label="Editar endereço"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
@@ -194,7 +211,7 @@ $('#conf-list').addEventListener('click', async e => {
   if (k === 'rm') { pend = pend.filter(x => x !== p); renderConferir(); }
   if (k === 'ed') {
     const v = await dialog(`<h3>Corrigir endereço</h3><label class="lbl" for="d-e">Endereço com número e bairro</label><input id="d-e" name="end" value="${esc(p.end)}" required>`, { ok: 'Salvar' });
-    if (v && v.end.trim()) { p.end = arrumarEnd(v.end.trim()); localizar(p); }
+    if (v && v.end.trim()) { p.end = limparEnd(arrumarEnd(v.end.trim())) || v.end.trim(); localizar(p); }
   }
 });
 $$('.ab-row').forEach(b => b.onclick = () => { abaPonto = b.dataset.ponto; goScr('pontos'); });
@@ -298,7 +315,7 @@ $('#b-montar').onclick = async () => {
     if (sel.some(p => p.geo === 'wait')) { msg.textContent = 'Esperando terminar de achar os endereços no mapa…'; await geoQueue; }
     const ini = await resolverPonto('ini');
     const fim = await resolverPonto('fim');
-    const stops = sel.map(p => ({ id: p.id, end: p.end, bairro: p.bairro || '', lat: p.lat, lon: p.lon, exato: !!p.exato, done: false }));
+    const stops = sel.map(p => ({ id: p.id, end: p.end, bairro: p.bairro || '', lat: p.lat, lon: p.lon, exato: !!p.exato, aprox: !!p.aprox, done: false }));
     const r = await calcularRota(ini, stops, fim);
     S.route = { id: uid(), date: dayKey(), ini, fim, ...r };
     save();
@@ -313,7 +330,14 @@ $('#b-montar').onclick = async () => {
 };
 
 /* ---------- Tela da rota ---------- */
-let map = null, mapLayer = null;
+let map = null, mapLayer = null, mapPts = [];
+function enquadrar() {
+  if (!map || $('#s-rota').hidden) return;
+  map.invalidateSize();
+  if (mapPts.length > 1) map.fitBounds(mapPts, { padding: [36, 36], maxZoom: 16 });
+  else if (mapPts.length) map.setView(mapPts[0], 15);
+}
+new ResizeObserver(() => enquadrar()).observe($('#map'));
 const wazeURL = s => hasLL(s) && s.exato !== false ? `https://waze.com/ul?ll=${s.lat},${s.lon}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(comCidade(expandEnd(limparEnd(s.end))))}&navigate=yes`;
 function mkIcon(txt, bg, ring) {
   return L.divIcon({ className: '', html: `<div class="mk" style="background:${bg}">${txt}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
@@ -333,7 +357,9 @@ function desenharMapa() {
   if (hasLL(R.ini)) { L.marker([R.ini.lat, R.ini.lon], { icon: mkIcon('A', '#1d4ed8') }).addTo(mapLayer); pts.push([R.ini.lat, R.ini.lon]); }
   R.stops.forEach((s, i) => { if (!hasLL(s)) return; L.marker([s.lat, s.lon], { icon: mkIcon(s.done ? '✓' : i + 1, s.done ? '#1f7a3d' : i === nx ? '#c2410c' : '#161616') }).addTo(mapLayer); pts.push([s.lat, s.lon]); });
   if (R.fim && hasLL(R.fim)) { L.marker([R.fim.lat, R.fim.lon], { icon: mkIcon(CASA, '#161616') }).addTo(mapLayer); pts.push([R.fim.lat, R.fim.lon]); }
-  setTimeout(() => { map.invalidateSize(); if (pts.length) map.fitBounds(pts, { padding: [36, 36], maxZoom: 16 }); }, 60);
+  mapPts = pts;
+  enquadrar();
+  setTimeout(enquadrar, 300);
 }
 function renderRota() {
   const R = S.route;
@@ -356,7 +382,7 @@ function renderRota() {
     abRow(pinA, 'Começa', R.ini.tipo === 'gps' ? 'Minha localização' : `${R.ini.nome}, ${R.ini.end}`, null) +
     R.stops.map((s, i) => `<div class="li ${s.done ? 'done' : ''}">
       <span class="n ${s.done ? 'ok' : i === nx ? 'nx' : ''}">${s.done ? '✓' : i + 1}</span>
-      <div class="col grow"><span class="t">${esc(s.end)}</span><span class="d">${esc(s.done ? [s.bairro, 'entregue ' + fmtHora(s.doneAt)].filter(Boolean).join(' · ') : [s.bairro, i === nx ? 'próxima' : (s.leg ? kmTxt(s.leg) : ''), hasLL(s) ? '' : 'sem mapa'].filter(Boolean).join(' · '))}</span></div>
+      <div class="col grow"><span class="t">${esc(s.end)}</span><span class="d">${esc(s.done ? [s.bairro, 'entregue ' + fmtHora(s.doneAt)].filter(Boolean).join(' · ') : [s.bairro, s.aprox ? 'local aproximado' : '', i === nx ? 'próxima' : (s.leg ? kmTxt(s.leg) : ''), hasLL(s) ? '' : 'sem mapa'].filter(Boolean).join(' · '))}</span></div>
       ${s.done ? `<button class="btn ghost" style="min-height:44px;padding:0 8px" data-undo="${i}">Desfazer</button>` : `<span class="mv"><button class="sq-btn" data-up="${i}" aria-label="Subir parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><button class="sq-btn" data-dn="${i}" aria-label="Descer parada ${i + 1}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></button></span>`}
     </div>`).join('') +
     (R.fim ? abRow(pinH, 'Termina', R.fim.tipo === 'gps' ? 'Onde você começou' : `${R.fim.nome}, ${R.fim.end}`, null) : abRow(pinH, 'Termina', 'na última entrega', null));
