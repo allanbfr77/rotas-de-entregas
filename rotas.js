@@ -520,11 +520,11 @@ function desenharMapa() {
   if (mapLayer) mapLayer.remove();
   mapLayer = L.layerGroup().addTo(map);
   const nx = paradaAtual(R);
-  if (R.geom?.length > 1) L.polyline(R.geom, { color: '#c2410c', weight: 5, opacity: .9, dashArray: R.aprox ? '6 10' : null }).addTo(mapLayer);
+  if (R.geom?.length > 1) L.polyline(R.geom, { color: '#276ef1', weight: 5, opacity: .9, dashArray: R.aprox ? '6 10' : null }).addTo(mapLayer);
   const pts = [];
-  if (hasLL(R.ini)) { L.marker([R.ini.lat, R.ini.lon], { icon: mkIcon('A', '#1d4ed8') }).addTo(mapLayer); pts.push([R.ini.lat, R.ini.lon]); }
-  R.stops.forEach((s, i) => { if (!hasLL(s)) return; L.marker([s.lat, s.lon], { icon: mkIcon(s.done ? '✓' : i + 1, s.done ? '#1f7a3d' : i === nx ? '#c2410c' : '#161616') }).addTo(mapLayer); pts.push([s.lat, s.lon]); });
-  if (R.fim && hasLL(R.fim)) { L.marker([R.fim.lat, R.fim.lon], { icon: mkIcon(CASA, '#161616') }).addTo(mapLayer); pts.push([R.fim.lat, R.fim.lon]); }
+  if (hasLL(R.ini)) { L.marker([R.ini.lat, R.ini.lon], { icon: mkIcon('A', '#276ef1') }).addTo(mapLayer); pts.push([R.ini.lat, R.ini.lon]); }
+  R.stops.forEach((s, i) => { if (!hasLL(s)) return; L.marker([s.lat, s.lon], { icon: mkIcon(s.done ? '✓' : i + 1, s.done ? '#05944f' : i === nx ? '#276ef1' : '#000') }).addTo(mapLayer); pts.push([s.lat, s.lon]); });
+  if (R.fim && hasLL(R.fim)) { L.marker([R.fim.lat, R.fim.lon], { icon: mkIcon(CASA, '#000') }).addTo(mapLayer); pts.push([R.fim.lat, R.fim.lon]); }
   mapPts = pts;
   enquadrar();
   setTimeout(enquadrar, 300);
@@ -647,7 +647,7 @@ function renderInicio() {
     $('#rota-hoje').innerHTML = `<button class="rh" data-go="rota"><div class="row-sb"><span class="big">${f} de ${n}</span><span class="small muted">entregues · ${kmTxt(R.km)}</span></div>
       <div class="bar-p"><div style="width:${n ? f / n * 100 : 0}%"></div></div>
       <span>${nx ? `Próxima: <b>${esc(nx.end)}</b>` : '<b>Todas entregues!</b>'}</span>
-      <span style="font-weight:700;color:var(--or)">Continuar rota →</span></button>`;
+      <span class="btn pri" style="min-height:52px;font-size:16px">Continuar rota</span></button>`;
   } else {
     $('#rota-hoje').innerHTML = `<p class="empty">Nenhuma rota em andamento. Leia um print pra começar.</p>`;
   }

@@ -4,6 +4,6 @@
   "webDir": "www",
   "android": {
     "useLegacyBridge": true,
-    "backgroundColor": "#c2410c"
+    "backgroundColor": "#ffffff"
   }
 }
