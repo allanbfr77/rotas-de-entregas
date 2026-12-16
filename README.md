@@ -4,6 +4,7 @@ App para motoboy (feito pro Rio de Janeiro):
 
 - **Rotas:** tira print dos endereços (WhatsApp, app de entrega), o app lê sozinho, monta a ordem que roda menos — com começo e fim escolhidos (ex.: coleta → entregas → casa) — e abre cada parada no Waze.
 - **Financeiro:** ganhos por app (iFood, Uber, 99, Eu Entrego, particular), gastos, lucro do dia/semana/mês, quanto sobra por hora rodada e meta diária.
+- **Docs:** guarda foto ou PDF da CNH e do documento da moto no celular, pra mostrar em tela cheia (com zoom) mesmo sem internet.
 - **KM:** registra os km da jornada pelo GPS. Se o sinal cair (túnel, sem sinal, app fechado), calcula o trecho pelas ruas entre onde o sinal caiu e onde voltou.
 
 Sem IA: a leitura do print é feita no próprio celular (Tesseract), os endereços são achados no mapa aberto (OpenStreetMap / Nominatim / Photon) e o caminho pelas ruas vem do OSRM. Todos os dados ficam guardados só no celular.

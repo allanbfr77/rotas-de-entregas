@@ -178,16 +178,34 @@
   </div>
 </section>
 
+<!-- ============ DOCUMENTOS ============ -->
+<section class="tab" id="tab-docs" hidden>
+  <header class="hero dark-hero">
+    <p>Acesso rápido</p>
+    <h1>Documentos</h1>
+    <p>CNH e documento da moto guardados no celular, pra mostrar mesmo sem internet.</p>
+  </header>
+  <div class="pad col g12">
+    <div id="docs-list" class="col g12"></div>
+    <div class="note"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg><span>Os arquivos ficam só neste aparelho. Foto ou PDF (o PDF precisa de internet só na hora de adicionar).</span></div>
+  </div>
+</section>
+
 <!-- ============ NAV ============ -->
 <nav class="tabs" aria-label="Abas">
   <button data-tab="rotas"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0112 2.5a7 7 0 017 7C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Rotas</button>
   <button data-tab="fin"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><circle cx="12" cy="12.5" r="3"/><path d="M6 10v5M18 10v5"/></svg>Financeiro</button>
   <button data-tab="km"><svg viewBox="0 0 24 24"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1117 0"/></svg>KM</button>
+  <button data-tab="docs"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M5 16c.5-1.5 1.7-2.2 3-2.2s2.5.7 3 2.2M14 10h5M14 14h4"/></svg>Docs</button>
 </nav>
 </div>
 
 <!-- Modal genérico -->
 <dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+<dialog id="doc-viewer" class="dv" aria-labelledby="dv-tit">
+  <div class="dv-bar"><button class="ic-btn" id="dv-fechar" aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button><b id="dv-tit" class="grow"></b><button class="btn sm" id="dv-share" hidden>Compartilhar</button></div>
+  <div id="dv-imgs"></div>
+</dialog>
 <div id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -196,6 +214,7 @@
 <script src="hist.js"></script>
 <script src="fin.js"></script>
 <script src="km.js"></script>
+<script src="docs.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

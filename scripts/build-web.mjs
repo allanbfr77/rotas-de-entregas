@@ -1,6 +1,6 @@
 // Monta www/: os mesmos arquivos do site + o capacitor.js (ponte com o Android), que vai dentro do app.
 import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-const FILES = ['index.html', 'style.css', 'core.js', 'rotas.js', 'hist.js', 'fin.js', 'km.js', 'main.js', 'manifest.webmanifest', 'icons', 'logos'];
+const FILES = ['index.html', 'style.css', 'core.js', 'rotas.js', 'hist.js', 'fin.js', 'km.js', 'docs.js', 'main.js', 'manifest.webmanifest', 'icons', 'logos'];
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www');
 for (const f of FILES) cpSync(f, 'www/' + f, { recursive: true });

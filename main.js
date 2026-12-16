@@ -7,6 +7,7 @@ function goTab(t) {
   if (t === 'rotas') { const vis = $$('#tab-rotas .scr').find(s => !s.hidden); goScr(vis ? vis.id.slice(2) : 'inicio'); }
   if (t === 'fin') renderFin();
   if (t === 'km') renderKm();
+  if (t === 'docs') renderDocs();
   try { sessionStorage.setItem('aba', t); } catch (e) { }
 }
 $$('.tabs button').forEach(b => b.onclick = () => goTab(b.dataset.tab));
