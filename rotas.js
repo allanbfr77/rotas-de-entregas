@@ -23,14 +23,36 @@ function addEnderecos(lista, origem) {
     if (pend.some(p => norm(p.end) === k)) continue;
     const p = { id: uid(), end: limparEnd(end) || end, origem, on: true, geo: 'wait' };
     pend.push(p); n++;
-    localizar(p);
   }
+  pend.filter(p => p.geo === 'wait').forEach(p => localizar(p)); // depois de todos entrarem, pra saber o bairro da maioria
   return n;
+}
+// Bairro que mais aparece nos endereços da lista: usado quando um endereço veio sem bairro
+// (ex.: "Av. São Sebastião, 83" sozinho cairia na Mangueira; com as outras entregas na Urca, busca na Urca).
+function bairroDaMaioria() {
+  const cont = {};
+  const conta = (b, peso) => { if (!b) return; const k = semAcento(b); cont[k] = cont[k] || { b, n: 0 }; cont[k].n += peso; };
+  for (const p of pend) {
+    conta(partesEnd(p.end).bairro, 1);
+    if (p.geo === 'ok' && !p.aprox) conta(p.bairro, 1.5); // bairro confirmado no mapa vale mais
+  }
+  const top = Object.values(cont).sort((a, b) => b.n - a.n)[0];
+  return top ? top.b : '';
 }
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 async function localizar(p) {
   p.geo = 'wait'; renderConferirSoft();
-  const r = await geocode(p.end).catch(() => null);
+  const P = partesEnd(p.end), dica = bairroDaMaioria();
+  let r = await geocode(p.end, P.bairro ? '' : dica).catch(() => null);
+  // Não achou a rua no bairro escrito, ou caiu longe das outras entregas: o "bairro" pode ser o resto do nome
+  // da rua que o print quebrou em 2 linhas ("Rua Almirante Gomes" + "Pereira"). Tenta assim, no bairro da maioria.
+  if (P.bairro && dica && semAcento(P.bairro) !== semAcento(dica) && (!r || r.aprox || longeDoBairro(r, dica))) {
+    const num = P.numero ? ', ' + P.numero : '';
+    for (const q of [`${P.rua} ${P.bairro}${num}`, `${P.rua}${num}`]) {
+      const r2 = await geocode(q, dica).catch(() => null);
+      if (r2 && !r2.aprox) { r = r2; p.end = `${q} - ${dica}`; break; }
+    }
+  }
   delete p.aprox; delete p.exato;
   if (r) Object.assign(p, r, { geo: 'ok' }); else { p.geo = 'erro'; p.lat = p.lon = NaN; }
   renderConferirSoft();
@@ -166,12 +188,22 @@ function descPonto(which) {
   return { lbl: (which === 'ini' ? 'Começa em · ' : 'Termina em · ') + p.nome, end: p.end };
 }
 // Distância de cada endereço até o meio dos outros: denuncia endereço achado no lugar errado
+// Resultado a mais de 5 km da mediana das outras entregas (que estão no bairro da maioria)
+function longeDoBairro(r, dica) {
+  const v = pend.filter(x => x.geo === 'ok' && hasLL(x) && semAcento(x.bairro || '') === semAcento(dica));
+  if (!v.length) return false;
+  const med = k => { const a = v.map(x => x[k]).sort((a, b) => a - b); return a[Math.floor(a.length / 2)]; };
+  return hav(r, { lat: med('lat'), lon: med('lon') }) > 5;
+}
 function longeDosOutros(p) {
   const outros = pend.filter(x => x !== p && x.on && x.geo === 'ok' && hasLL(x));
   if (!hasLL(p) || outros.length < 2) return 0;
+  const escrito = partesEnd(p.end).bairro;
+  if (escrito && !p.aprox && mesmoNome(p.bairro || '', escrito)) return 0; // achou no bairro escrito: está certo, só é longe
   const med = k => { const v = outros.map(x => x[k]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
-  const d = hav(p, { lat: med('lat'), lon: med('lon') });
-  return d > 15 ? d : 0;
+  const c = { lat: med('lat'), lon: med('lon') }, d = hav(p, c);
+  const espalhado = outros.map(x => hav(x, c)).sort((a, b) => a - b)[Math.floor(outros.length / 2)];
+  return d > Math.min(15, Math.max(5, espalhado * 4)) ? d : 0; // outras juntinhas: avisa a partir de 5 km
 }
 function statusEnd(p) {
   if (p.geo === 'wait') return '<span class="st-wait">Procurando no mapa…</span>';

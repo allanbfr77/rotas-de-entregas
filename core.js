@@ -138,7 +138,7 @@ function partesEnd(a) {
     const g2 = g.replace(/\s*[-/]?\s*\b(rj|brasil)\b\.?$/i, '').trim();
     const cid = CIDADES.find(c => semAcento(c) === semAcento(g2));
     if (cid) { cidade = cid; continue; }
-    if (/[A-Za-zÀ-ÿ]{3,}/.test(g2) && !/\d{3,}/.test(g2)) bairro = g2;            // último nome que sobrou = bairro
+    if (/[A-Za-zÀ-ÿ]{3,}/.test(g2) && !/\d{3,}/.test(g2)) bairro = g2.replace(/(\s+[A-Za-zÀ-ÿ]{1,2})+$/, '').replace(/^\d{1,2}\s+/, '').trim(); // tira lixo do print no fim ("2 URCA TP Yv" → "URCA")            // último nome que sobrou = bairro
   }
   return { rua: rua.replace(/\s+\d{1,5}[A-Za-z]?$/, '').trim(), numero, bairro, cidade: cidade || 'Rio de Janeiro', cep };
 }
@@ -223,9 +223,10 @@ function nota(c, p, centro) {
 }
 // Localiza um endereço. Só aceita resultado com a mesma rua, no bairro escrito (ou perto dele).
 // Se não achar a rua, usa o centro do bairro e marca como aproximado.
-function geocode(addr) {
+function geocode(addr, dicaBairro = '') {
   const job = geoQueue.then(async () => {
     const p = partesEnd(addr);
+    if (!p.bairro && dicaBairro) p.bairro = dicaBairro; // veio sem bairro: usa o das outras entregas
     const key = semAcento([p.rua, p.numero, p.bairro, p.cidade].join('|'));
     if (S.geoCache[key]) return S.geoCache[key];
     if (!p.rua) return null;
