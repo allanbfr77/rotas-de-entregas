@@ -69,8 +69,9 @@ async function renderDocs() {
         ${fs.length ? `<button class="btn ghost sm" data-edit="${d.id}" style="min-height:44px">Editar</button>` : ''}</div>
       ${fs.length ? `<div class="doc-ths">${thumbs}</div>
         <button class="btn pri dark" data-ver-doc="${d.id}">Mostrar ${esc(d.nome)}</button>`
-        : `<label class="btn dash" for="f-doc-${d.id}">+ Adicionar foto ou PDF</label>`}
-      <input type="file" id="f-doc-${d.id}" data-doc="${d.id}" accept="image/*,application/pdf" multiple hidden>
+        : `<div class="grid2"><label class="btn dash" for="f-doc-${d.id}-img">+ Foto</label><label class="btn dash" for="f-doc-${d.id}-pdf">+ PDF</label></div><small class="muted">Pode ser foto ou PDF, o que você tiver.</small>`}
+      <input type="file" id="f-doc-${d.id}-img" data-doc="${d.id}" accept="image/*" multiple hidden>
+      <input type="file" id="f-doc-${d.id}-pdf" data-doc="${d.id}" accept="application/pdf,.pdf" multiple hidden>
     </div>`;
   }).join('');
   $$('#docs-list input[type=file]').forEach(i => i.onchange = () => { const fs = [...i.files]; i.value = ''; addDocs(i.dataset.doc, fs); });
@@ -108,14 +109,14 @@ async function editarDoc(doc) {
       <img src="${u}" alt="" class="doc-mini"><span class="col grow"><b>${f.type === 'application/pdf' ? 'PDF' : 'Foto'} ${i + 1}</b>
       <small class="muted">${esc(fmtDiaCurto(new Date(f.ts)))}${f.pages && f.pages.length > 1 ? ' · ' + f.pages.length + ' páginas' : ''}</small></span>
       <button type="button" class="sq-btn x" data-del="${f.id}" aria-label="Apagar"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>`; }).join('')}</div>
-    <label class="btn dash" for="f-doc-${doc}">+ Adicionar foto ou PDF</label>`, {
+    <div class="grid2"><label class="btn dash" for="f-doc-${doc}-img">+ Foto</label><label class="btn dash" for="f-doc-${doc}-pdf">+ PDF</label></div>`, {
     ok: 'Pronto',
     onOpen: f => {
       $$('[data-del]', f).forEach(b => b.onclick = async () => {
         await docsApagar(b.dataset.del); b.closest('.fl').remove(); toast('Apagado'); renderDocs();
       });
       // o input fica na tela de trás: fecha a janela pra escolher o arquivo
-      $('label[for]', f).onclick = () => setTimeout(() => $('button[value=x]', f).click(), 0);
+      $$('label[for]', f).forEach(l => l.onclick = () => setTimeout(() => $('button[value=x]', f).click(), 0));
     }
   });
   urls.forEach(u => URL.revokeObjectURL(u));
