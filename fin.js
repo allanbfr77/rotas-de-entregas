@@ -18,7 +18,11 @@ function rotuloPeriodo(p) {
 }
 const ganhoTipo = () => S.metaTipo || 'bruto';
 
+// jornada ligada num dia do período: as horas seguem subindo, então a sobra por hora cai devagar
+let finDias = [];
+const jornadaNoPeriodo = () => S.km.active && !S.km.paused && finDias.includes(S.km.day);
 function resumo(dias) {
+  finDias = dias;
   const set = new Set(dias);
   const L = S.fin.filter(f => set.has(f.date));
   const ganhos = L.filter(f => f.tipo === 'ganho').reduce((a, f) => a + f.valor, 0);
@@ -60,7 +64,7 @@ function renderFin() {
   const porHora = r.horas > 0.05 ? brl(r.lucro / r.horas) : '—';
   const porKm = r.km > 0.5 ? brl(r.lucro / r.km) : '—';
   $('#fin-stats').innerHTML = [
-    ['Sobra por hora rodada', porHora, r.horas > 0.05 ? horasTxt(r.horas) + ' rodadas' : (finPer === 'dia' ? 'Toque pra informar as horas' : 'Sem horas registradas'), 'horas'],
+    ['Sobra por hora rodada', porHora, r.horas > 0.05 ? horasTxt(r.horas) + ' rodadas' + (jornadaNoPeriodo() ? ' · jornada contando' : '') : (finPer === 'dia' ? 'Toque pra informar as horas' : 'Sem horas registradas'), 'horas'],
     ['Corridas e entregas', String(r.qtd), r.qtd ? brl(r.ganhos / r.qtd) + ' cada, em média' : 'Nenhuma lançada'],
     ['Km rodados', kmTxt(r.km), 'da aba KM'],
     ['Sobra por km', porKm, 'lucro ÷ km']

@@ -190,4 +190,6 @@ function retomarKm() {
   checarVirada();
   if (S.km.active && !S.km.paused) { iniciarGPS(); pedirTela(); }
   setInterval(() => { checarVirada(); if (!$('#tab-km').hidden) renderKmLive(); }, 5000);
+  // financeiro aberto com a jornada ligada: atualiza a sobra por hora sozinho (sem precisar trocar de aba)
+  setInterval(() => { if (!$('#tab-fin').hidden && !$('#dlg').open && jornadaNoPeriodo()) renderFin(); }, 60000);
 }
